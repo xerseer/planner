@@ -684,3 +684,14 @@ body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
 @media (max-width: 760px) { .cnw { justify-content: center; } }
 .ro-ghost { justify-content: flex-start; padding: 0; }
 .ro-ghost span { position: absolute; top: -10px; left: 14px; }
+
+.as-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); font-size: 14px; }
+.as-banner > svg { color: var(--accent); flex: none; }
+.as-banner span { flex: 1; min-width: 160px; }
+.adm-row { flex-wrap: wrap; }
+.adm-t { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.adm-t .pill { font-size: 11px; display: inline-flex; gap: 3px; align-items: center; }
+.adm-t .pill svg { width: 11px; height: 11px; }
+.adm-b { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 520px) { .adm-b { width: 100%; padding-left: 34px; } }
+.switch-row[disabled] { opacity: .6; pointer-events: none; }

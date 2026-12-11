@@ -358,6 +358,7 @@
     if (!(opts && opts.noRender)) render();
   }
   async function save() {
+    if (ui.viewOnly) return;
     writeReminderSnapshot();
     try { await P.store.save(user, { pinHash, data: S, updatedAt: S.updatedAt }); }
     catch (e) { console.warn(e); toast('Could not sync right now. Saved on this device.'); }
@@ -697,31 +698,94 @@
   }
 
 
-  // ---------- Admin (debug) ----------
-  const DAY = 864e5;
+  // ---------- Ranks & admin ----------
+  // Founder > Overseer > Admin > Mod > Member. Ranks live in a locked record ("zz-roles") nobody can sign in to.
+  const DAY = 864e5, ROLES_DOC = 'zz-roles', FOUNDER = 'admin';
+  const RANKS = [{ k: 0, n: 'Member', h: 'gray' }, { k: 1, n: 'Mod', h: 'teal' }, { k: 2, n: 'Admin', h: 'blue' }, { k: 3, n: 'Overseer', h: 'purple' }, { k: 4, n: 'Founder', h: 'orange' }];
+  const RESERVED = [FOUNDER, 'kam', ROLES_DOC];
+  const actor = () => (ui.returnTo ? ui.returnTo.name : user);
+  function roleOf(name) {
+    const r = Object.assign({ rank: 0, inv: false, over: false }, (ui.roles || {})[name] || {});
+    if (name === FOUNDER) return { rank: 4, inv: true, over: true, hard: true };
+    if (name === 'kam' && r.rank < 3) r.rank = 3;
+    if (r.rank >= 4) { r.inv = true; r.over = true; }
+    return r;
+  }
+  const rankOf = (name) => roleOf(name).rank;
+  const rankPill = (k) => { const r = RANKS[k]; return k ? '<span class="pill h-' + r.h + '">' + r.n + '</span>' : ''; };
+  function canLogin(act, t) {
+    if (!t || t === act || t === FOUNDER || t === ROLES_DOC) return false;
+    const ar = rankOf(act), tr = rankOf(t);
+    if (roleOf(t).over) return roleOf(act).over && ar >= 3 && ar >= tr;
+    return ar >= 2 && tr < ar;
+  }
+  function canView(act, t, hasPin) {
+    if (canLogin(act, t)) return true;
+    if (!t || t === act || t === FOUNDER) return false;
+    const ar = rankOf(act), tr = rankOf(t);
+    return ar >= 1 && tr < ar && !roleOf(t).over && (ar >= 2 || !hasPin);
+  }
+  const canDelete = (act, t) => t !== act && t !== FOUNDER && rankOf(act) >= 2 && rankOf(t) < rankOf(act) && !roleOf(t).inv;
+  const canSetRank = (act, t) => t !== act && t !== FOUNDER && rankOf(act) >= 3 && (rankOf(act) === 4 || rankOf(t) < rankOf(act));
+  const ranksFor = (act, t) => RANKS.filter((r) => r.k <= (rankOf(act) === 4 ? 4 : 3) && !(t === 'kam' && r.k < 3));
+  const canFlags = (act) => act === FOUNDER;
+  async function loadRoles() {
+    try { const rec = await P.store.load(ROLES_DOC); ui.roles = (rec && rec.data && rec.data.roles) || {}; } catch (e) { ui.roles = ui.roles || {}; }
+    return ui.roles;
+  }
+  async function saveRole(name, patch) {
+    const rec = (await P.store.load(ROLES_DOC)) || { pinHash: 'locked-' + uid() + uid(), data: { roles: {} } };
+    rec.data = rec.data || {}; rec.data.roles = rec.data.roles || {};
+    const cur = Object.assign({ rank: 0, inv: false, over: false }, rec.data.roles[name] || {}, patch);
+    if (!cur.rank && !cur.inv && !cur.over) delete rec.data.roles[name]; else rec.data.roles[name] = cur;
+    rec.updatedAt = Date.now();
+    await P.store.save(ROLES_DOC, rec);
+    ui.roles = rec.data.roles;
+  }
   async function loadAdmin() {
     ui.adminList = 'loading';
     try {
-      const list = await P.store.list();
+      await loadRoles();
+      const list = (await P.store.list()).filter((x) => x.name !== ROLES_DOC);
       for (const a of list.filter((x) => x.deletedAt && Date.now() - x.deletedAt > DAY)) { try { await P.store.remove(a.name); } catch (e) {} }
-      ui.adminList = list.filter((x) => !(x.deletedAt && Date.now() - x.deletedAt > DAY)).sort((a, b) => b.updatedAt - a.updatedAt);
+      ui.adminList = list.filter((x) => !(x.deletedAt && Date.now() - x.deletedAt > DAY)).sort((x, y) => rankOf(y.name) - rankOf(x.name) || y.updatedAt - x.updatedAt);
     } catch (e) { console.warn(e); ui.adminList = 'error'; }
     if (route() === 'admin') render();
   }
   const ago = (ms) => { if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 6e4); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' h ago'; return Math.round(h / 24) + ' days ago'; };
   function pageAdmin() {
     if (!ui.adminList) { loadAdmin(); }
-    const L = ui.adminList;
-    const head = '<header class="head"><div><h1>Admin</h1><div class="muted small">Every account on ' + (P.store.mode === 'firebase' ? 'the server' : 'this device') + '. PINs are stored scrambled, so only "has a PIN" can be shown.</div></div><div class="actions" style="display:flex"><button class="btn" data-a="adminreload">' + I.undo + 'Refresh</button></div></header>';
+    const L = ui.adminList, me = actor(), myRank = rankOf(me);
+    const head = '<header class="head"><div><h1>Admin</h1><div class="muted small">You are ' + (myRank ? RANKS[myRank].n : 'a member') + '. ' + ({ 1: 'You can view accounts without a PIN.', 2: 'You can open, view and delete Mod and Member accounts.', 3: 'You can open, view and delete Admin and lower, and set ranks.', 4: 'You can do everything.' }[myRank] || '') + '</div></div><div class="actions" style="display:flex"><button class="btn" data-a="adminreload">' + I.undo + 'Refresh</button></div></header>';
     if (L === 'loading' || !L) return head + '<section class="card"><div class="empty">Loading accounts…</div></section>';
     if (L === 'error') return head + '<section class="card"><div class="empty">Could not load accounts.</div></section>';
-    const live = L.filter((a) => !a.deletedAt), gone = L.filter((a) => a.deletedAt);
-    const row = (a) => '<div class="row"><span style="color:var(--accent);display:inline-flex">' + I.user + '</span><div class="row-main"><div class="row-title">' + esc(a.name) + (a.name === user ? ' <span class="pill h-green">you</span>' : '') + (ADMINS.includes(a.name) ? ' <span class="pill h-purple">admin</span>' : '') + '</div><div class="row-sub">' + (a.hasPin ? 'Has a PIN' : 'No PIN') + ' · ' + a.tasks + ' tasks · used ' + ago(a.updatedAt) + '</div></div>' +
-      (a.name === user ? '' : '<button class="btn sm" data-a="adminopen" data-v="' + esc(a.name) + '">' + I.arrowR + 'Open</button><button class="btn sm danger" data-a="admindel" data-v="' + esc(a.name) + '">' + I.trash + 'Delete</button>') + '</div>';
-    const grow = (a) => { const left = Math.max(0, DAY - (Date.now() - a.deletedAt)); const h = Math.floor(left / 36e5), mi = Math.floor((left % 36e5) / 6e4);
-      return '<div class="row"><span style="color:var(--muted);display:inline-flex">' + I.archive + '</span><div class="row-main"><div class="row-title">' + esc(a.name) + '</div><div class="row-sub">Deleted ' + ago(a.deletedAt) + ' · gone for good in ' + h + ' h ' + mi + ' min</div></div><button class="btn sm" data-a="adminrestore" data-v="' + esc(a.name) + '">' + I.undo + 'Restore</button></div>'; };
+    const live = L.filter((x) => !x.deletedAt), gone = L.filter((x) => x.deletedAt);
+    const row = (x) => {
+      const r = roleOf(x.name), n = esc(x.name);
+      const badges = rankPill(r.rank) + (r.inv ? ' <span class="pill h-green" title="Can\'t be deleted">' + I.lock + 'Protected</span>' : '') + (r.over ? ' <span class="pill h-magenta" title="Only overarching Overseers can open it">Overarching</span>' : '') + (x.name === me ? ' <span class="pill h-none">you</span>' : '');
+      const btns = (canLogin(me, x.name) ? '<button class="btn sm" data-a="adminopen" data-v="' + n + '">' + I.arrowR + 'Open</button>' : canView(me, x.name, x.hasPin) ? '<button class="btn sm" data-a="adminview" data-v="' + n + '">' + I.eye + 'View</button>' : '') +
+        (canSetRank(me, x.name) || (canFlags(me) && x.name !== FOUNDER) ? '<button class="btn sm" data-a="adminmanage" data-v="' + n + '">' + I.gear + 'Rank</button>' : '') +
+        (canDelete(me, x.name) ? '<button class="btn sm danger" data-a="admindel" data-v="' + n + '" aria-label="Delete ' + n + '">' + I.trash + '</button>' : '');
+      return '<div class="row adm-row"><span style="color:var(--accent);display:inline-flex">' + I.user + '</span><div class="row-main"><div class="row-title adm-t">' + n + ' ' + badges + '</div><div class="row-sub">' + (x.hasPin ? 'Has a PIN' : 'No PIN') + ' · ' + x.tasks + ' tasks · used ' + ago(x.updatedAt) + '</div></div><div class="adm-b">' + btns + '</div></div>';
+    };
+    const grow = (x) => { const left = Math.max(0, DAY - (Date.now() - x.deletedAt)); const h = Math.floor(left / 36e5), mi = Math.floor((left % 36e5) / 6e4);
+      return '<div class="row"><span style="color:var(--muted);display:inline-flex">' + I.archive + '</span><div class="row-main"><div class="row-title">' + esc(x.name) + '</div><div class="row-sub">Deleted ' + ago(x.deletedAt) + ' · gone for good in ' + h + ' h ' + mi + ' min</div></div>' + (myRank >= 2 ? '<button class="btn sm" data-a="adminrestore" data-v="' + esc(x.name) + '">' + I.undo + 'Restore</button>' : '') + '</div>'; };
     return head + '<section class="card list-card">' + cardHead('user', 'Accounts (' + live.length + ')') + (live.map(row).join('') || '<div class="empty">No accounts.</div>') + '</section>' +
-      '<section class="card list-card">' + cardHead('archive', 'Archive') + '<div class="help" style="margin:-4px 0 6px">Deleted accounts stay here for 1 day, then they are removed for good.</div>' + (gone.map(grow).join('') || '<div class="empty">Nothing in the archive.</div>') + '</section>';
+      '<section class="card list-card">' + cardHead('archive', 'Archive') + '<div class="help" style="margin:-4px 0 6px">Deleted accounts stay here for 1 day, then they are removed for good.</div>' + (gone.map(grow).join('') || '<div class="empty">Nothing in the archive.</div>') + '</section>' +
+      '<section class="card"><details><summary style="cursor:pointer;font-weight:600">How ranks work</summary><div class="help" style="margin-top:8px;line-height:1.6">' +
+      '<b>Founder</b>: everything an Overseer can do. Always protected and overarching. Can make other Founders. The "admin" account is always Founder.<br>' +
+      '<b>Overseer</b>: open, view and delete Admin and lower. Set anyone below them to Overseer, Admin, Mod or Member.<br>' +
+      '<b>Admin</b>: open, view and delete Mod and Member accounts.<br><b>Mod</b>: view Member accounts that have no PIN.<br>' +
+      '<b>Protected</b>: can\'t be deleted. <b>Overarching</b>: only overarching Overseers or Founders can open it. Only the admin account can set these.</div></details></section>';
+  }
+  function sheetAdminManage(m) {
+    const me = actor(), r = roleOf(m.name);
+    return '<div class="sheet-head"><h2>' + esc(m.name) + '</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      (canSetRank(me, m.name) ? '<div class="field"><span class="lbl">Rank</span><div class="chips">' + ranksFor(me, m.name).map((x) => chip(String(m.rank) === String(x.k), 'set', 'rank', String(x.k), x.n)).join('') + '</div>' + (m.name === 'kam' ? '<div class="help">kam is always at least Overseer.</div>' : '') + '</div>' : '<div class="help">Current rank: ' + RANKS[r.rank].n + '</div>') +
+      (canFlags(me) ? '<div class="toggles">' +
+        '<button type="button" class="switch-row" data-a="set" data-k="inv" data-v="' + (m.inv ? '' : '1') + '" role="switch" aria-checked="' + !!m.inv + '"' + (+m.rank >= 4 ? ' disabled' : '') + '><span class="switch ' + (m.inv || +m.rank >= 4 ? 'on' : '') + '"><span></span></span>Protected (can\'t be deleted)</button>' +
+        '<button type="button" class="switch-row" data-a="set" data-k="over" data-v="' + (m.over ? '' : '1') + '" role="switch" aria-checked="' + !!m.over + '"' + (+m.rank >= 4 ? ' disabled' : '') + '><span class="switch ' + (m.over || +m.rank >= 4 ? 'on' : '') + '"><span></span></span>Overarching (only overarching Overseers can open it)</button></div>' + (+m.rank >= 4 ? '<div class="help">Founders are always protected and overarching.</div>' : '') : '') +
+      '<div class="sheet-foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="adminsaverole">' + I.save + 'Save</button></div>';
   }
   function sheetAdminDel(m) {
     const left = Math.max(0, Math.ceil((m.until - Date.now()) / 1000));
@@ -732,9 +796,9 @@
       '<div class="sheet-foot"><button class="btn" data-a="close">Cancel</button><button class="btn danger" id="adel-btn" data-a="admindelgo"' + (ok ? '' : ' disabled') + '>' + I.trash + (left ? 'Wait ' + left + 's' : 'Delete') + '</button></div>';
   }
   function adelTick() {
-    const m = ui.sheet, b = $('#adel-btn'); if (!m || m.kind !== 'admindel' || !b) return;
+    const m = ui.sheet, btn = $('#adel-btn'); if (!m || m.kind !== 'admindel' || !btn) return;
     const left = Math.max(0, Math.ceil((m.until - Date.now()) / 1000)), ok = (m.typed || '').trim().toLowerCase() === m.name && left === 0;
-    b.disabled = !ok; b.innerHTML = I.trash + (left ? 'Wait ' + left + 's' : 'Delete');
+    btn.disabled = !ok; btn.innerHTML = I.trash + (left ? 'Wait ' + left + 's' : 'Delete');
   }
   setInterval(adelTick, 250);
   async function adminSetDeleted(name, when) {
@@ -743,6 +807,22 @@
     rec.updatedAt = Date.now();
     await P.store.save(name, rec); return true;
   }
+  async function enterAccount(name, viewOnly) {
+    const rec = await P.store.load(name); if (!rec) { toast('Could not open ' + name); return; }
+    if (!ui.returnTo) { await save(); ui.returnTo = { name: user, pinHash }; }
+    ui.viewOnly = !!viewOnly; ui.adminList = null;
+    location.hash = '#/dashboard';
+    startSession(name, rec.pinHash, rec.data, { temp: true });
+  }
+  async function backToMe() {
+    const r = ui.returnTo; if (!r) return;
+    ui.returnTo = null; ui.viewOnly = false;
+    const rec = await P.store.load(r.name);
+    if (!rec) { location.reload(); return; }
+    location.hash = '#/more';
+    startSession(r.name, rec.pinHash, rec.data);
+  }
+  const asBanner = () => ui.returnTo ? '<div class="as-banner">' + (ui.viewOnly ? I.eye : I.user) + '<span>' + (ui.viewOnly ? 'Viewing <b>' + esc(user) + '</b> (read only, changes aren\'t saved)' : 'Signed in as <b>' + esc(user) + '</b>') + '</span><button class="btn sm" data-a="backtome">' + I.arrowL + 'Back to ' + esc(ui.returnTo.name) + '</button></div>' : '';
 
   // ---------- Layout ----------
   const MAIN_ROUTES = [['dashboard', 'Dashboard', 'home'], ['calendar', 'Calendar', 'month'], ['timeline', 'Timeline', 'timeline'], ['work', 'All work', 'list'], ['classes', 'Classes', 'book'], ['settings', 'Settings', 'gear']];
@@ -763,7 +843,7 @@
       sideClasses() +
       '<div class="side-foot">Signed in as <b style="color:var(--text)">' + esc(user) + '</b><br>' + (P.store.mode === 'firebase' ? 'Synced across devices' : 'Saved on this device') + '</div>' +
       '</nav>' +
-      '<main class="main" id="main">' + content + '</main>' +
+      '<main class="main" id="main">' + asBanner() + content + '</main>' +
       '<button class="fab" data-a="add" aria-label="Add assignment">' + I.plusBig + '</button>' +
       '<nav class="bottom" aria-label="Main">' +
       [['dashboard', 'Home', 'home'], ['calendar', 'Calendar', 'month'], ['timeline', 'Timeline', 'timeline'], ['work', 'All work', 'list'], ['more', 'More', 'more']].map(([k, n, ic]) => '<a href="#/' + k + '" class="' + bottomOn(k) + '">' + I[ic] + n + '</a>').join('') +
@@ -975,7 +1055,7 @@
     const link = (r, icon, t, sub) => '<a class="row clickable" href="#/' + r + '" style="text-decoration:none;color:inherit"><span style="color:var(--accent);display:inline-flex">' + I[icon] + '</span><div class="row-main"><div class="row-title">' + t + '</div><div class="row-sub">' + sub + '</div></div></a>';
     return '<header class="head"><h1>More</h1></header><section class="card list-card">' +
       link('classes', 'book', 'Classes &amp; presets', S.periods.length + ' classes · ' + S.presets.length + ' presets') + link('events', 'cal', 'Events', 'Tests, quizzes, half days, days off') + link('settings', 'gear', 'Settings', 'Theme, schedule, reminders, account') + '</section>' +
-      (isAdmin() ? '<section class="card list-card admin-link">' + link('admin', 'lock', 'Admin', 'All accounts, open, delete, archive') + '</section>' : '');
+      (rankOf(actor()) >= 1 ? '<section class="card list-card admin-link">' + link('admin', 'lock', 'Admin', RANKS[rankOf(actor())].n + ' tools: accounts' + (rankOf(actor()) >= 2 ? ', open, delete, archive' : '')) + '</section>' : '');
   }
 
   function pageSettings() {
@@ -1033,23 +1113,22 @@
       '</form></div>';
   }
 
-  const ADMINS = ['admin', 'kam'];
-  const isAdmin = () => ADMINS.includes(user);
   async function doLogin(name, pin) {
     name = P.normalizeName(name);
     if (name.length < 2) { ui.loginMsg = 'Pick a username of at least 2 letters or numbers.'; return render(); }
     const h = P.hashPin(name, pin);
     ui.loginMsg = 'Opening…'; render();
     const rec = await P.store.load(name);
-    if (!rec) { if (ADMINS.includes(name) && !pin) { ui.loginMsg = 'The name "' + name + '" needs a PIN. Type one to create it.'; return render(); } ui.loginMsg = ''; ui.pendingNew = { name, pin: pin || '' }; return render(); }
+    if (!rec) { if (name === ROLES_DOC) { ui.loginMsg = 'That name is reserved.'; return render(); } if (RESERVED.includes(name) && !pin) { ui.loginMsg = 'The name "' + name + '" needs a PIN. Type one to create it.'; return render(); } ui.loginMsg = ''; ui.pendingNew = { name, pin: pin || '' }; return render(); }
     if (rec.data && rec.data.deletedAt) { ui.loginMsg = 'The account "' + name + '" was deleted. An admin can restore it for a day.'; return render(); }
     if (rec.pinHash && rec.pinHash !== h) { ui.loginMsg = 'Wrong PIN for ' + name + '.'; return render(); }
     startSession(name, rec.pinHash, rec.data);
   }
-  function startSession(name, ph, data) {
+  function startSession(name, ph, data, opts) {
     user = name; pinHash = ph; S = migrate(data); ui.loginMsg = ''; ui.pendingNew = null;
     if (!S.settings.mode) S.settings.mode = localStorage.getItem('planner:mode') || null;
-    P.session.set({ name, pinHash: ph, lastName: name });
+    if (!(opts && opts.temp)) { ui.returnTo = null; ui.viewOnly = false; P.session.set({ name, pinHash: ph, lastName: name }); }
+    loadRoles().then(() => { if (route() === 'more' || route() === 'admin') render(true); });
     if (unsub) unsub();
     unsub = P.store.subscribe(name, (rec) => {
       if (rec.data && rec.data.deletedAt) { if (unsub) unsub(); S = null; user = null; pinHash = null; P.session.set({}); ui.loginMsg = 'This account was deleted by an admin.'; location.hash = ''; render(); return; }
@@ -1149,7 +1228,7 @@
     const name = P.normalizeName(raw);
     if (name === user) return;
     if (name.length < 2) { toast('Pick a username of at least 2 letters or numbers.'); return; }
-    if (ADMINS.includes(name)) { toast('That name is reserved.'); return; }
+    if (RESERVED.includes(name)) { toast('That name is reserved.'); return; }
     const taken = await P.store.load(name);
     if (taken) { toast('"' + name + '" is already taken.'); return; }
     const old = user;
@@ -1160,6 +1239,7 @@
       user = name; P.session.set({ name, pinHash, lastName: name });
       unsub = P.store.subscribe(name, (rec) => { if (rec.updatedAt > (S.updatedAt || 0)) { S = migrate(rec.data); pinHash = rec.pinHash; applyTheme(); render(true); } });
       try { await P.store.remove(old); } catch (e) { console.warn('Could not remove the old username', e); }
+      try { await loadRoles(); if (ui.roles[old]) { const r = ui.roles[old]; await saveRole(name, r); await saveRole(old, { rank: 0, inv: false, over: false }); } } catch (e) {}
       render(); toast('Username changed to ' + name + '. Use it to log in on your other devices.');
     } catch (e) { toast('Could not change the username right now.'); }
   }
@@ -1328,7 +1408,7 @@
     const m = ui.sheet;
     if (!m) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
     const prev = root.querySelector('.sheet'); const top = prev ? prev.scrollTop : 0;
-    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset, week: sheetWeek, archive: sheetArchive, admindel: sheetAdminDel }[m.kind](m);
+    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset, week: sheetWeek, archive: sheetArchive, admindel: sheetAdminDel, adminmanage: sheetAdminManage }[m.kind](m);
     const fade = ui.fadeSheet; ui.fadeSheet = false;
     if (prev && prev.dataset.kind === m.kind) {
       prev.innerHTML = '<div class="grabber"></div><div class="sheet-body' + (fade ? ' fade' : '') + '">' + body + '</div>';
@@ -1526,7 +1606,7 @@
     if (!S) { app.innerHTML = pageLogin(); ensureToggle(); return; }
     if (S.settings.onboarded === false) { app.innerHTML = pageOnboard(); ensureToggle(); return; }
     const r = route();
-    const page = { dashboard: pageDashboard, calendar: pageCalendar, timeline: pageTimeline, work: pageWork, events: () => { ui.tlKind = 'events'; return pageTimeline(); }, classes: pageClasses, presets: pageClasses, settings: pageSettings, more: pageMore, admin: () => (isAdmin() ? pageAdmin() : pageMore()) }[r] || pageDashboard;
+    const page = { dashboard: pageDashboard, calendar: pageCalendar, timeline: pageTimeline, work: pageWork, events: () => { ui.tlKind = 'events'; return pageTimeline(); }, classes: pageClasses, presets: pageClasses, settings: pageSettings, more: pageMore, admin: () => (rankOf(actor()) >= 1 ? pageAdmin() : pageMore()) }[r] || pageDashboard;
     const focusW = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.w : null;
     const caret = focusW === 'q' ? document.activeElement.selectionStart : null;
     app.innerHTML = shell(page());
@@ -1757,7 +1837,7 @@
         pinHash = P.hashPin(user, pin.trim()); P.session.set({ name: user, pinHash, lastName: user }); commit(); toast('PIN saved.'); break;
       }
       case 'removepin': if (!confirm('Remove the PIN?')) return; pinHash = null; P.session.set({ name: user, pinHash, lastName: user }); commit(); break;
-      case 'signout': { if (unsub) unsub(); await save(); S = null; user = null; pinHash = null; const s = P.session.get() || {}; P.session.set({ lastName: s.lastName }); location.hash = ''; render(); break; }
+      case 'signout': { if (unsub) unsub(); await save(); ui.returnTo = null; ui.viewOnly = false; S = null; user = null; pinHash = null; const s = P.session.get() || {}; P.session.set({ lastName: s.lastName }); location.hash = ''; render(); break; }
       case 'exportcsv': exportCsv(); break;
       case 'exportjson': download('planner-' + user + '-' + today() + '.json', JSON.stringify(S, null, 2), 'application/json'); break;
       case 'importjson': importJson(); break;
@@ -1827,14 +1907,24 @@
 
       // admin
       case 'adminreload': ui.adminList = null; render(); break;
-      case 'adminopen': { if (!isAdmin()) return; const rec = await P.store.load(v); if (!rec) { toast('Could not open ' + v); return; } await save(); toast('Opened ' + v + '. Log back in as ' + user + ' to return.'); ui.adminList = null; location.hash = '#/dashboard'; startSession(v, rec.pinHash, rec.data); break; }
-      case 'admindel': if (!isAdmin() || v === user) return; openSheet({ kind: 'admindel', name: v, typed: '', until: Date.now() + 4000 }); break;
+      case 'adminopen': if (!canLogin(actor(), v)) { toast('You can\'t open that account.'); return; } await enterAccount(v, false); toast('Opened ' + v + '.'); break;
+      case 'adminview': { const x = (ui.adminList || []).find && ui.adminList.find((y) => y.name === v); if (!canView(actor(), v, x && x.hasPin)) { toast('You can\'t view that account.'); return; } await enterAccount(v, !canLogin(actor(), v)); break; }
+      case 'backtome': await backToMe(); break;
+      case 'adminmanage': { const r = roleOf(v); openSheet({ kind: 'adminmanage', name: v, rank: String(r.rank), inv: !!(ui.roles[v] || {}).inv, over: !!(ui.roles[v] || {}).over }); break; }
+      case 'adminsaverole': {
+        const me = actor(), patch = {};
+        if (canSetRank(me, m.name)) { let k = +m.rank; if (!ranksFor(me, m.name).some((x) => x.k === k)) return; patch.rank = k; }
+        if (canFlags(me)) { patch.inv = !!m.inv; patch.over = !!m.over; }
+        try { await saveRole(m.name, patch); toast('Saved ' + m.name + ': ' + RANKS[roleOf(m.name).rank].n); } catch (x) { toast('Could not save.'); }
+        closeSheet(); render(); break;
+      }
+      case 'admindel': if (!canDelete(actor(), v)) { toast('That account can\'t be deleted.'); return; } openSheet({ kind: 'admindel', name: v, typed: '', until: Date.now() + 4000 }); break;
       case 'admindelgo': {
-        if (!isAdmin() || !m || (m.typed || '').trim().toLowerCase() !== m.name || Date.now() < m.until) return;
+        if (!m || !canDelete(actor(), m.name) || (m.typed || '').trim().toLowerCase() !== m.name || Date.now() < m.until) return;
         try { await adminSetDeleted(m.name, Date.now()); toast('Deleted ' + m.name + '. It stays in the archive for 1 day.'); } catch (x) { toast('Could not delete: ' + (x.message || x)); }
         closeSheet(); ui.adminList = null; render(); break;
       }
-      case 'adminrestore': if (!isAdmin()) return; try { await adminSetDeleted(v, null); toast('Restored ' + v); } catch (x) { toast('Could not restore.'); } ui.adminList = null; render(); break;
+      case 'adminrestore': if (rankOf(actor()) < 2) return; try { await adminSetDeleted(v, null); toast('Restored ' + v); } catch (x) { toast('Could not restore.'); } ui.adminList = null; render(); break;
       case 'toggleturned': S.settings.showTurnedIn = !S.settings.showTurnedIn; commit(); break;
       case 'rename': renameUser(); break;
       case 'ob': obAction(v); break;
