@@ -512,3 +512,16 @@ body { zoom: var(--zoom, 1); }
 @media (max-width: 760px) { .stats .stat:nth-child(3) { display: block; } }
 
 .card .field + .field, .card .field + .week-grid, .card .week-grid + .help + .field, .card .toggles { margin-top: 10px; }
+
+/* compact sheet fields */
+.tagrow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; border-radius: 11px; background: color-mix(in srgb, var(--surface) 94%, var(--text) 6%); min-height: 42px; }
+.tagrow .dd .pill { font-size: 13px; padding: 4px 10px; }
+.chips.sm .chip { min-height: 34px; font-size: 13px; padding: 0 12px; }
+.chips.sm .chip svg { width: 15px; height: 15px; }
+.duebox { display: flex; gap: 8px; align-items: center; }
+.duebox > .inp { flex: 1 1 60%; min-width: 0; }
+.timebox { display: flex; gap: 6px; align-items: center; flex: 1 1 40%; min-width: 0; }
+.timebox .inp { min-width: 0; }
+.field.inline { flex-direction: row; align-items: center; gap: 12px; }
+.field.inline .lbl { flex: none; width: 76px; }
+.field.inline .inp { flex: 1; min-height: 38px; font-size: 14px; }

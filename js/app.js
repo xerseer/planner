@@ -242,7 +242,10 @@
 
   // ---------- Assignment logic ----------
   const inactive = (a) => a.progress === 'tracking' || a.progress === 'waiting';
-  const isLate = (a) => a.due && a.due < today() && a.turnedIn === 'no' && a.progress !== 'tracking';
+  const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const isLate = (a) => a.due && (a.due < today() || (a.due === today() && a.dueTime && a.dueTime < nowHM())) && a.turnedIn === 'no' && a.progress !== 'tracking';
+  const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return ((h + 11) % 12 + 1) + ':' + pad(m) + (h < 12 ? ' AM' : ' PM'); };
+  const dueText = (a) => dueLabel(a.due) + (a.due && a.dueTime ? ' · ' + fmtTime(a.dueTime) : '');
   const isReady = (a) => a.progress === 'done' && a.turnedIn === 'no';
   function dueClass(a) {
     if (!a.due) return 'na';
@@ -412,7 +415,7 @@
     if (a.grade) subs.push('grade ' + a.grade);
     return '<div class="row clickable" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) +
       '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(subs.join(' · ')) + '</div></div>' +
-      (right != null ? right : '<div class="due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div>') + '</div>';
+      (right != null ? right : '<div class="due ' + dueClass(a) + '">' + dueText(a) + '</div>') + '</div>';
   }
   const cardHead = (icon, title, link) => '<h2><span class="h2l">' + I[icon] + title + '</span>' + (link || '') + '</h2>';
 
@@ -478,11 +481,11 @@
     const heroTask = queue[0] || late[0] || soon.find((a) => a.progress !== 'done') || null;
     const hero = !U().showHero || !heroTask ? '' : '<section class="hero" data-row="' + heroTask.id + '"><div class="hero-k">' + I.sparkle + 'Do this next</div>' +
       '<div class="hero-t clickable" data-a="edit" data-id="' + heroTask.id + '">' + esc(heroTask.description) + '</div>' +
-      '<div class="hero-m">' + classPill(heroTask.classId) + (heroTask.due ? '<span class="due ' + dueClass(heroTask) + '">' + (isLate(heroTask) ? dueLabel(heroTask.due) : 'Due ' + (['Today', 'Tomorrow'].includes(dueLabel(heroTask.due)) ? dueLabel(heroTask.due).toLowerCase() : dueLabel(heroTask.due))) + '</span>' : '') + (heroTask.subtasks.length ? '<span class="muted small">' + stepCount(heroTask) + '</span>' : '') + '</div>' +
+      '<div class="hero-m">' + classPill(heroTask.classId) + (heroTask.due ? '<span class="due ' + dueClass(heroTask) + '">' + (isLate(heroTask) ? dueText(heroTask) : 'Due ' + (['Today', 'Tomorrow'].includes(dueLabel(heroTask.due)) ? dueText(heroTask).replace(/^(Today|Tomorrow)/, (x) => x.toLowerCase()) : dueText(heroTask))) + '</span>' : '') + (heroTask.subtasks.length ? '<span class="muted small">' + stepCount(heroTask) + '</span>' : '') + '</div>' +
       '<div class="hero-b">' + (heroTask.progress === 'doing' ? '<button class="btn primary" data-a="setprog" data-id="' + heroTask.id + '" data-v="done">' + I.check + 'Finish</button>' : '<button class="btn primary" data-a="setprog" data-id="' + heroTask.id + '" data-v="doing">' + I.play + 'Start</button>') +
       '<button class="btn ghost" data-a="skiphero" data-id="' + heroTask.id + '">Not now</button></div></section>';
     const readyRows = ready.slice(0, 6).map((a) => taskRow(a, '<button class="btn sm" data-a="turnin" data-id="' + a.id + '">' + I.send + 'Turned in</button>'));
-    const waitRows = waiting.slice(0, 6).map((a) => taskRow(a, '<span class="due na">' + (a.due ? dueLabel(a.due) : '') + '</span>'));
+    const waitRows = waiting.slice(0, 6).map((a) => taskRow(a, '<span class="due na">' + (a.due ? dueText(a) : '') + '</span>'));
 
     return '<header class="head"><div><div class="muted">' + esc(fmtLong(t)) + '</div><h1>' + title + ' ' + badges + '</h1>' + swap + '</div>' +
       '<div class="actions"><button class="btn" data-a="addevent">' + I.cal + 'Event</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' + banner +
@@ -580,7 +583,7 @@
       (a.subtasks.length ? '<button type="button" class="steps-toggle ' + (ui.openSteps[a.id] ? 'open' : '') + '" data-a="togglesteps" data-id="' + a.id + '">' + I.list + stepCount(a) + '<span class="caret">' + I.caret + '</span></button>' + (ui.openSteps[a.id] ? stepsList(a) : '') : '') + '</div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
       '<div class="c-turn ' + ((a.progress === 'done' && a.turnedIn === 'no') || a.turnedIn === 'yes' ? 'show' : '') + '" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + (a.turnedIn === 'na' && a.progress !== 'done' ? '<span class="muted small" style="padding-left:4px">—</span>' : dd('turn', 'task:' + a.id, a.turnedIn)) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
-      '<div class="c-due due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div></div>').join('');
+      '<div class="c-due due ' + dueClass(a) + '">' + dueText(a) + '</div></div>').join('');
     const hidden = showDone() ? 0 : S.assignments.filter((a) => a.turnedIn === 'yes').length;
     return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' shown' + (hidden ? ' · ' + hidden + ' turned in hidden' : '') + '<span class="desk-only">' + (drag ? ' · drag rows to reorder' : '') + '</span></div></div>' +
       '<div class="actions"><button class="btn" data-a="exportcsv">' + I.dl + 'Export CSV</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
@@ -839,7 +842,9 @@
     return chip(m.due === 'next', 'set', 'due', 'next', 'Next class' + (nd ? ' · ' + esc(fmtShort(nd)) : '')) +
       chip(m.due === 'tomorrow', 'set', 'due', 'tomorrow', 'Tomorrow') + chip(m.due === 'pick', 'set', 'due', 'pick', 'Pick date') + chip(m.due === 'none', 'set', 'due', 'none', 'None');
   }
-  const ddRow = (m) => '<div class="three"><div class="field"><span class="lbl">Progress</span>' + dd('prog', 'sheet', m.progress, true) + '</div><div class="field"><span class="lbl">Turned in</span>' + dd('turn', 'sheet', m.turnedIn, true) + '</div><div class="field"><span class="lbl">Type</span>' + dd('types', 'sheet', m.types, true) + '</div></div>';
+  const ddRow = (m) => '<div class="field"><span class="lbl">Status</span><div class="tagrow">' + dd('prog', 'sheet', m.progress) + dd('turn', 'sheet', m.turnedIn) + dd('types', 'sheet', m.types) + '</div></div>';
+  const timeChip = (m) => (m.dueTime || m.showTime) ? '' : chip(false, 'showtime', 'dueTime', '1', I.clock + 'Add time');
+  const timeInput = (m) => (m.dueTime || m.showTime) ? '<span class="timebox"><input type="time" class="inp" data-m="dueTime" value="' + esc(m.dueTime || '') + '" aria-label="Due time"><button type="button" class="icon-btn sm" data-a="cleartime" aria-label="Remove time">' + I.x + '</button></span>' : '';
 
   function sheetAdd(m) {
     const t = dayType(today());
@@ -858,11 +863,11 @@
         : '<div class="banner"><div style="flex:1">No classes yet.</div><a class="btn sm" href="#/classes" data-a="close">Add classes</a></div>') +
       '<div class="field"><span class="lbl">Preset</span><div class="chips scroll">' + presetsFor(m.classId).map((x) => chip(m.presetId === x.id, 'setpreset', 'presetId', x.id, esc(x.name))).join('') + '</div></div>' +
       fieldHtml +
-      '<div class="field"><span class="lbl">Due</span><div class="chips">' + dueChips(m) + '</div>' + (m.due === 'pick' ? '<input type="date" class="inp" data-m="dueDate" value="' + esc(m.dueDate) + '">' : '') + '</div>' +
+      '<div class="field"><span class="lbl">Due</span><div class="chips sm scroll">' + dueChips(m) + (m.due !== 'none' ? timeChip(m) : '') + '</div>' + ((m.due === 'pick' || ((m.dueTime || m.showTime) && m.due !== 'none')) ? '<div class="duebox">' + (m.due === 'pick' ? '<input type="date" class="inp" data-m="dueDate" value="' + esc(m.dueDate) + '" aria-label="Due date">' : '') + (m.due !== 'none' ? timeInput(m) : '') + '</div>' : '') + '</div>' +
       ddRow(m) +
       '<div class="preview"><div class="lbl">Will be saved as</div><div class="t" id="pv-t"></div><div class="small muted" id="pv-s"></div></div>' +
       more +
-      '<div class="sheet-foot"><button class="btn" data-a="saveadd" data-v="another">' + I.plus + 'Save + add another</button><button class="btn primary" data-a="saveadd">' + I.save + 'Save</button></div>';
+      '<div class="sheet-foot"><button class="btn" data-a="saveadd" data-v="another">' + I.plus + 'Save + new</button><button class="btn primary" data-a="saveadd">' + I.save + 'Save</button></div>';
   }
   function addPreview(m) {
     const d = buildDesc(preset(m.presetId), m.vals);
@@ -870,7 +875,7 @@
     const tt = $('#pv-t'), ss = $('#pv-s'); if (!tt) return;
     tt.textContent = d || 'Fill in the boxes above';
     tt.style.color = d ? '' : 'var(--muted)';
-    ss.textContent = [className(m.classId), due ? 'due ' + fmtMed(due) : 'no due date'].join(' · ');
+    ss.textContent = [className(m.classId), due ? 'due ' + fmtMed(due) + (m.dueTime ? ' at ' + fmtTime(m.dueTime) : '') : 'no due date'].join(' · ');
   }
   function saveAdd(another) {
     const m = ui.sheet;
@@ -878,11 +883,11 @@
     if (!desc) { toast('Type at least one box first.'); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); return; }
     const maxOrder = S.assignments.reduce((x, a) => Math.max(x, a.order), 0);
     const a = { id: uid(), order: maxOrder + 1, classId: m.classId, description: desc, presetId: m.presetId, fields: Object.assign({}, m.vals), types: m.types.slice(), progress: m.progress, turnedIn: m.turnedIn,
-      assigned: today(), due: resolveDue(m), eventId: m.eventId || null, notes: m.notes || '', subtasks: (m.subtasks || []).filter((x) => x.title.trim()).map((x) => ({ id: uid(), title: x.title.trim(), done: !!x.done })), createdAt: Date.now() };
+      assigned: today(), due: resolveDue(m), dueTime: m.due !== 'none' ? (m.dueTime || '') : '', eventId: m.eventId || null, notes: m.notes || '', subtasks: (m.subtasks || []).filter((x) => x.title.trim()).map((x) => ({ id: uid(), title: x.title.trim(), done: !!x.done })), createdAt: Date.now() };
     S.assignments.push(a); S.settings.lastClass = m.classId;
     commit();
     toast('Added: ' + desc, () => { S.assignments = S.assignments.filter((x) => x.id !== a.id); commit(); });
-    if (another) { m.vals = {}; m.subtasks = []; ui.fadeSheet = true; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f && window.innerWidth > 760) f.focus(); }
+    if (another) { m.vals = {}; m.subtasks = []; m.dueTime = ''; m.showTime = false; ui.fadeSheet = true; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f && window.innerWidth > 760) f.focus(); }
     else closeSheet();
   }
 
@@ -892,9 +897,9 @@
       '<label class="field"><span class="lbl">Description</span><input class="inp" data-m="description" value="' + esc(m.description) + '" data-focus></label>' +
       '<label class="field"><span class="lbl">Class</span><select class="inp" data-m="classId"><option value="">No class</option>' + sortedPeriods().map((p) => '<option value="' + p.id + '"' + (m.classId === p.id ? ' selected' : '') + '>' + esc(p.code + ' ' + p.name) + '</option>').join('') + '</select></label>' +
       ddRow(m) +
-      '<div class="two"><label class="field"><span class="lbl">Assigned</span><input type="date" class="inp" data-m="assigned" value="' + esc(m.assigned || '') + '"></label>' +
-      '<label class="field"><span class="lbl">Due</span><input type="date" class="inp" data-m="due" value="' + esc(m.due || '') + '"></label></div>' +
-      '<div class="chips">' + chip(false, 'duequick', 'due', 'next', 'Due next class') + chip(false, 'duequick', 'due', 'tomorrow', 'Due tomorrow') + chip(false, 'duequick', 'due', 'none', 'No due date') + '</div>' +
+      '<div class="field"><span class="lbl">Due</span><div class="duebox"><input type="date" class="inp" data-m="due" value="' + esc(m.due || '') + '" aria-label="Due date">' + timeInput(m) + '</div>' +
+      '<div class="chips sm scroll">' + chip(false, 'duequick', 'due', 'next', 'Next class') + chip(false, 'duequick', 'due', 'tomorrow', 'Tomorrow') + timeChip(m) + chip(false, 'duequick', 'due', 'none', 'No date') + '</div></div>' +
+      '<label class="field inline"><span class="lbl">Assigned</span><input type="date" class="inp" data-m="assigned" value="' + esc(m.assigned || '') + '"></label>' +
       stepsEditor(m) +
       '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
       '<label class="field"><span class="lbl">Grade (optional)</span><input class="inp" data-m="grade" value="' + esc(m.grade || '') + '" placeholder="95%, 18/20, A-"></label>' +
@@ -959,7 +964,7 @@
     root.querySelector('.sheet').scrollTop = top;
     document.body.style.overflow = 'hidden';
     if (m.kind === 'add') addPreview(m);
-    root.querySelectorAll('.chips.scroll .chip.on').forEach((c) => { const box = c.parentElement; box.scrollLeft = c.offsetLeft - box.offsetLeft - 12; });
+    root.querySelectorAll('.chips.scroll .chip.on').forEach((c) => { const box = c.parentElement; const x = c.offsetLeft - box.offsetLeft; if (x + c.offsetWidth > box.clientWidth) box.scrollLeft = x - 12; });
   }
 
   // ---------- Dropdown menus ----------
@@ -1194,7 +1199,9 @@
       }
       case 'setpreset': ui.fadeSheet = true; pickPreset(m, v); m.presetTouched = true; renderSheet(); break;
       case 'saveadd': saveAdd(v === 'another'); break;
-      case 'duequick': { const d = v === 'next' ? nextClassDate(m.classId) : v === 'tomorrow' ? nextSchoolDay(today()) : ''; m.due = d || null; renderSheet(); break; }
+      case 'duequick': { const d = v === 'next' ? nextClassDate(m.classId) : v === 'tomorrow' ? nextSchoolDay(today()) : ''; m.due = d || null; if (!d) { m.dueTime = ''; m.showTime = false; } renderSheet(); break; }
+      case 'showtime': m.showTime = true; renderSheet(); { const t = $('#sheet-root [data-m="dueTime"]'); if (t && window.innerWidth > 760) t.focus(); } break;
+      case 'cleartime': m.dueTime = ''; m.showTime = false; renderSheet(); break;
       case 'move': { const t = S.assignments.find((x) => x.id === m.id); moveTask(m.id, v); toast('Priority #' + t.order); renderSheet(); break; }
       case 'saveedit': {
         const t = S.assignments.find((x) => x.id === m.id); if (!t) return closeSheet();
@@ -1211,7 +1218,7 @@
             commit(); closeSheet(); toast('Moved into "' + par.description + '" as a step.'); break;
           }
         }
-        t.description = t.description.trim(); t.assigned = m.assigned || null; t.due = m.due || null; t.eventId = m.eventId || null;
+        t.description = t.description.trim(); t.assigned = m.assigned || null; t.due = m.due || null; t.dueTime = t.due ? (m.dueTime || '') : ''; t.eventId = m.eventId || null;
         commit(); closeSheet(); break;
       }
       case 'deltask': {
@@ -1344,7 +1351,7 @@
     const rows = [['Priority', 'Progress', 'Class', 'Task', 'Type', 'Turned in', 'Grade', 'Assigned', 'Due', 'Event', 'Steps', 'Notes']];
     S.assignments.slice().sort(byOrder).forEach((a) => {
       const p = period(a.classId);
-      rows.push([a.order, progOf(a.progress).n, p ? '[' + p.code + '] ' + p.name : '', a.description, a.types.map((t) => typeOf(t).n).join(', '), turnOf(a.turnedIn).n, a.grade || '', a.assigned || '', a.due || '', a.eventId && event(a.eventId) ? event(a.eventId).title : '', (a.subtasks || []).map((x) => (x.done ? '[x] ' : '[ ] ') + x.title).join('; '), a.notes || '']);
+      rows.push([a.order, progOf(a.progress).n, p ? '[' + p.code + '] ' + p.name : '', a.description, a.types.map((t) => typeOf(t).n).join(', '), turnOf(a.turnedIn).n, a.grade || '', a.assigned || '', (a.due || '') + (a.dueTime ? ' ' + a.dueTime : ''), a.eventId && event(a.eventId) ? event(a.eventId).title : '', (a.subtasks || []).map((x) => (x.done ? '[x] ' : '[ ] ') + x.title).join('; '), a.notes || '']);
     });
     download('planner-' + user + '-' + today() + '.csv', rows.map((r) => r.map(q).join(',')).join('\r\n'), 'text/csv');
   }
