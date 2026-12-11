@@ -124,7 +124,7 @@
 
   // ---------- State ----------
   let S = null, user = null, pinHash = null, unsub = null, saveTimer = null;
-  const ui = { sheet: null, menu: null, work: Object.assign({}, EMPTY_FILTER, { prog: 'nottracking' }), workView: 'main', loginMsg: '', pendingNew: null, dragId: null, showFilters: false, tlDays: 28 };
+  const ui = { sheet: null, menu: null, work: Object.assign({}, EMPTY_FILTER, { prog: 'nottracking' }), workView: 'main', loginMsg: '', pendingNew: null, dragId: null, showFilters: false, tlDays: 28, openSteps: {} };
 
   const period = (id) => S.periods.find((p) => p.id === id);
   const preset = (id) => S.presets.find((p) => p.id === id);
@@ -152,7 +152,7 @@
     ['periods', 'presets', 'assignments', 'events', 'views'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
     const mt = (arr) => (arr || []).map((t) => OLD_TYPE[t] || t).filter((t, i, a) => a.indexOf(t) === i);
     s.assignments.forEach((a, i) => {
-      a.types = mt(a.types); a.fields = a.fields || {};
+      a.types = mt(a.types); a.fields = a.fields || {}; a.subtasks = Array.isArray(a.subtasks) ? a.subtasks : [];
       a.progress = OLD_PROG[a.progress] || a.progress || 'todo';
       a.turnedIn = OLD_TURN[a.turnedIn] || a.turnedIn || 'no';
       if (a.order == null) a.order = i + 1;
@@ -259,6 +259,21 @@
     return 'assigned ' + w + (w === 1 ? ' week' : ' weeks') + (d ? ' ' + d + (d === 1 ? ' day' : ' days') : '') + ' ago';
   }
   const showDone = () => !!S.settings.showTurnedIn;
+  const stepCount = (a) => (a.subtasks && a.subtasks.length ? a.subtasks.filter((x) => x.done).length + '/' + a.subtasks.length + ' steps' : '');
+  function stepsList(a) {
+    return '<div class="steps">' + a.subtasks.map((x) => '<button type="button" class="step ' + (x.done ? 'done' : '') + '" data-a="subcheck" data-id="' + a.id + '" data-v="' + x.id + '" role="checkbox" aria-checked="' + !!x.done + '"><span class="box">' + (x.done ? I.check : '') + '</span><span class="st">' + esc(x.title) + '</span></button>').join('') + '</div>';
+  }
+  function autoProgress(a) {
+    const n = a.subtasks.length, d = a.subtasks.filter((x) => x.done).length;
+    if (!n) return;
+    if (d === n && a.progress !== 'done') a.progress = 'done';
+    else if (d > 0 && d < n && (a.progress === 'todo' || a.progress === 'next' || a.progress === 'done')) a.progress = 'doing';
+    else if (d === 0 && a.progress === 'done') a.progress = 'todo';
+  }
+  function stepsEditor(m) {
+    return '<div class="field"><span class="lbl">Steps</span>' + (m.subtasks || []).map((x, i) => '<div class="step-edit"><button type="button" class="step-box ' + (x.done ? 'done' : '') + '" data-a="sheetsub" data-v="' + i + '" aria-label="Done">' + (x.done ? I.check : '') + '</button><input class="inp" data-m="subtasks.' + i + '.title" value="' + esc(x.title) + '" placeholder="Step ' + (i + 1) + '"><button type="button" class="icon-btn" data-a="delsub" data-v="' + i + '" aria-label="Remove step">' + I.x + '</button></div>').join('') +
+      '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addsub">' + I.plus + 'Add step</button></div>';
+  }
   const switchHtml = (on, label) => '<button type="button" class="switch-row" data-a="toggleturned" role="switch" aria-checked="' + on + '"><span class="switch ' + (on ? 'on' : '') + '"><span></span></span>' + label + '</button>';
   function buildDesc(pr, vals) {
     if (!pr) return '';
@@ -360,6 +375,7 @@
   function taskRow(a, right) {
     const subs = [period(a.classId) ? period(a.classId).short || period(a.classId).name : 'No class'];
     if (a.progress !== 'todo') subs.push(progOf(a.progress).n);
+    if (a.subtasks && a.subtasks.length) subs.push(stepCount(a));
     if (a.grade) subs.push('grade ' + a.grade);
     return '<div class="row clickable" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) +
       '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(subs.join(' · ')) + '</div></div>' +
@@ -525,7 +541,8 @@
       '<div class="c-handle handle">' + (drag ? I.grip : '') + '</div><div class="c-num muted small">' + a.order + '</div>' +
       '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
       '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span></div>' +
-      '<div class="c-desc clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([agoLabel(a.assigned), a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([agoLabel(a.assigned), a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+      (a.subtasks.length ? '<button type="button" class="steps-toggle ' + (ui.openSteps[a.id] ? 'open' : '') + '" data-a="togglesteps" data-id="' + a.id + '">' + I.list + stepCount(a) + '<span class="caret">' + I.caret + '</span></button>' + (ui.openSteps[a.id] ? stepsList(a) : '') : '') + '</div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
       '<div class="c-turn ' + ((a.progress === 'done' && a.turnedIn === 'no') || a.turnedIn === 'yes' ? 'show' : '') + '" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + (a.turnedIn === 'na' && a.progress !== 'done' ? '<span class="muted small" style="padding-left:4px">—</span>' : dd('turn', 'task:' + a.id, a.turnedIn)) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
       '<div class="c-due due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div></div>').join('');
@@ -757,7 +774,7 @@
   function newAdd(classId, extra) {
     const t = dayType(today());
     const cls = classId || S.settings.lastClass || (sortedPeriods().find((p) => p.day === t) || sortedPeriods()[0] || {}).id || '';
-    const m = { kind: 'add', classId: cls, presetId: null, vals: {}, due: 'next', dueDate: '', more: false, types: [], progress: 'todo', turnedIn: 'no', eventId: '', notes: '' };
+    const m = { kind: 'add', classId: cls, presetId: null, vals: {}, due: 'next', dueDate: '', more: false, types: [], progress: 'todo', turnedIn: 'no', eventId: '', notes: '', subtasks: [] };
     pickPreset(m, (presetsFor(cls)[0] || {}).id);
     Object.assign(m, extra || {});
     return m;
@@ -783,10 +800,10 @@
     const inputs = fields.map((f, i) => '<label class="field"><span class="lbl">' + esc(f.label) + (f.prefix ? ' <span style="text-transform:none;font-weight:500">(' + esc(f.prefix) + ')</span>' : '') + '</span><input class="inp" data-m="vals.' + i + '" value="' + esc(m.vals[i] || '') + '"' + (i === 0 ? ' data-focus' : '') + ' enterkeyhint="' + (i === fields.length - 1 ? 'done' : 'next') + '"></label>');
     const fieldHtml = inputs.length >= 2 ? '<div class="two">' + inputs.slice(0, 2).join('') + '</div>' + inputs.slice(2).join('') : inputs.join('');
     const evOpts = S.events.filter((e) => !e.classId || e.classId === m.classId);
-    const more = m.more ? (
+    const more = m.more ? (stepsEditor(m) +
       '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
       '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes) + '</textarea></label>'
-    ) : '<button type="button" class="btn ghost" style="align-self:flex-start;padding:0" data-a="set" data-k="more" data-v="1">' + I.plus + 'Event and notes</button>';
+    ) : '<button type="button" class="btn ghost" style="align-self:flex-start;padding:0" data-a="set" data-k="more" data-v="1">' + I.plus + 'Steps, event and notes</button>';
     return '<div class="sheet-head"><h2>New assignment</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
       (ps.length ? '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + ps.map((x) => chip(m.classId === x.id, 'setclass', 'classId', x.id, esc(x.code + ' ' + (x.short || x.name)))).join('') + '</div></div>'
         : '<div class="banner"><div style="flex:1">No classes yet.</div><a class="btn sm" href="#/classes" data-a="close">Add classes</a></div>') +
@@ -812,11 +829,11 @@
     if (!desc) { toast('Type at least one box first.'); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); return; }
     const maxOrder = S.assignments.reduce((x, a) => Math.max(x, a.order), 0);
     const a = { id: uid(), order: maxOrder + 1, classId: m.classId, description: desc, presetId: m.presetId, fields: Object.assign({}, m.vals), types: m.types.slice(), progress: m.progress, turnedIn: m.turnedIn,
-      assigned: today(), due: resolveDue(m), eventId: m.eventId || null, notes: m.notes || '', createdAt: Date.now() };
+      assigned: today(), due: resolveDue(m), eventId: m.eventId || null, notes: m.notes || '', subtasks: (m.subtasks || []).filter((x) => x.title.trim()).map((x) => ({ id: uid(), title: x.title.trim(), done: !!x.done })), createdAt: Date.now() };
     S.assignments.push(a); S.settings.lastClass = m.classId;
     commit();
     toast('Added: ' + desc, () => { S.assignments = S.assignments.filter((x) => x.id !== a.id); commit(); });
-    if (another) { m.vals = {}; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); }
+    if (another) { m.vals = {}; m.subtasks = []; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); }
     else closeSheet();
   }
 
@@ -829,9 +846,11 @@
       '<div class="two"><label class="field"><span class="lbl">Assigned</span><input type="date" class="inp" data-m="assigned" value="' + esc(m.assigned || '') + '"></label>' +
       '<label class="field"><span class="lbl">Due</span><input type="date" class="inp" data-m="due" value="' + esc(m.due || '') + '"></label></div>' +
       '<div class="chips">' + chip(false, 'duequick', 'due', 'next', 'Due next class') + chip(false, 'duequick', 'due', 'tomorrow', 'Due tomorrow') + chip(false, 'duequick', 'due', 'none', 'No due date') + '</div>' +
+      stepsEditor(m) +
       '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
       '<label class="field"><span class="lbl">Grade (optional)</span><input class="inp" data-m="grade" value="' + esc(m.grade || '') + '" placeholder="95%, 18/20, A-"></label>' +
       '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes || '') + '</textarea></label>' +
+      (m.subtasks && m.subtasks.length ? '' : '<label class="field"><span class="lbl">Make this a step of another task</span><select class="inp" data-m="parentId"><option value="">Keep as its own task</option>' + S.assignments.filter((x) => x.id !== m.id && x.turnedIn !== 'yes').sort((x, y) => (x.classId === m.classId ? -1 : 0) - (y.classId === m.classId ? -1 : 0) || byOrder(x, y)).map((x) => '<option value="' + x.id + '"' + (m.parentId === x.id ? ' selected' : '') + '>' + esc((period(x.classId) ? period(x.classId).code + ' · ' : '') + x.description) + '</option>').join('') + '</select></label>') +
       '<div class="field"><span class="lbl">Priority · #' + (S.assignments.find((a) => a.id === m.id) || {}).order + '</span><div class="chips">' +
       ['top', 'up', 'down', 'bottom'].map((h) => '<button type="button" class="chip" data-a="move" data-v="' + h + '">' + I[h] + { top: 'To top', up: 'Up', down: 'Down', bottom: 'To bottom' }[h] + '</button>').join('') + '</div></div>' +
       '<div class="sheet-foot"><button class="btn danger" data-a="deltask">' + I.trash + 'Delete</button><button class="btn primary" data-a="saveedit">' + I.save + 'Save</button></div>';
@@ -1075,6 +1094,16 @@
         if (!m.description.trim()) { toast("Description can't be empty."); return; }
         ['description', 'classId', 'progress', 'types', 'turnedIn', 'notes'].forEach((k) => (t[k] = m[k]));
         t.grade = (m.grade || '').trim();
+        t.subtasks = (m.subtasks || []).filter((x) => x.title.trim()).map((x) => ({ id: x.id || uid(), title: x.title.trim(), done: !!x.done }));
+        if (m.parentId) {
+          const par = S.assignments.find((x) => x.id === m.parentId);
+          if (par) {
+            par.subtasks.push({ id: uid(), title: t.description.trim(), done: t.progress === 'done' || t.turnedIn === 'yes' });
+            autoProgress(par);
+            S.assignments = S.assignments.filter((x) => x.id !== t.id);
+            commit(); closeSheet(); toast('Moved into "' + par.description + '" as a step.'); break;
+          }
+        }
         t.description = t.description.trim(); t.assigned = m.assigned || null; t.due = m.due || null; t.eventId = m.eventId || null;
         commit(); closeSheet(); break;
       }
@@ -1149,6 +1178,11 @@
       case 'exportjson': download('planner-' + user + '-' + today() + '.json', JSON.stringify(S, null, 2), 'application/json'); break;
       case 'importjson': importJson(); break;
       case 'onboard': S.settings.onboarded = false; ui.ob = { step: 0, rows: null }; commit(); break;
+      case 'togglesteps': ui.openSteps[id] = !ui.openSteps[id]; render(); break;
+      case 'subcheck': { const t = S.assignments.find((x) => x.id === id); const st = t && t.subtasks.find((x) => x.id === v); if (!st) return; st.done = !st.done; autoProgress(t); commit(); break; }
+      case 'sheetsub': m.subtasks[+v].done = !m.subtasks[+v].done; renderSheet(); break;
+      case 'addsub': m.subtasks = m.subtasks || []; m.subtasks.push({ title: '', done: false }); renderSheet(); { const ins = document.querySelectorAll('#sheet-root [data-m^="subtasks."]'); if (ins.length) ins[ins.length - 1].focus(); } break;
+      case 'delsub': m.subtasks.splice(+v, 1); renderSheet(); break;
       case 'toggleturned': S.settings.showTurnedIn = !S.settings.showTurnedIn; commit(); break;
       case 'rename': renameUser(); break;
       case 'ob': obAction(v); break;
@@ -1178,10 +1212,10 @@
   }
   function exportCsv() {
     const q = (s) => '"' + String(s ?? '').replace(/"/g, '""') + '"';
-    const rows = [['Priority', 'Progress', 'Class', 'Task', 'Type', 'Turned in', 'Grade', 'Assigned', 'Due', 'Event', 'Notes']];
+    const rows = [['Priority', 'Progress', 'Class', 'Task', 'Type', 'Turned in', 'Grade', 'Assigned', 'Due', 'Event', 'Steps', 'Notes']];
     S.assignments.slice().sort(byOrder).forEach((a) => {
       const p = period(a.classId);
-      rows.push([a.order, progOf(a.progress).n, p ? '[' + p.code + '] ' + p.name : '', a.description, a.types.map((t) => typeOf(t).n).join(', '), turnOf(a.turnedIn).n, a.grade || '', a.assigned || '', a.due || '', a.eventId && event(a.eventId) ? event(a.eventId).title : '', a.notes || '']);
+      rows.push([a.order, progOf(a.progress).n, p ? '[' + p.code + '] ' + p.name : '', a.description, a.types.map((t) => typeOf(t).n).join(', '), turnOf(a.turnedIn).n, a.grade || '', a.assigned || '', a.due || '', a.eventId && event(a.eventId) ? event(a.eventId).title : '', (a.subtasks || []).map((x) => (x.done ? '[x] ' : '[ ] ') + x.title).join('; '), a.notes || '']);
     });
     download('planner-' + user + '-' + today() + '.csv', rows.map((r) => r.map(q).join(',')).join('\r\n'), 'text/csv');
   }

@@ -349,3 +349,16 @@ textarea.inp { padding: 10px 12px; min-height: 80px; resize: vertical; }
   .head .muted.small { font-size: 12px; }
   .list-card .row .btn.sm { min-width: 44px; padding: 0 10px; }
 }
+
+/* steps */
+.steps-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; border: 1px solid var(--border2); background: var(--surface); color: var(--text2); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; min-height: 28px; }
+.steps-toggle svg { width: 14px; height: 14px; }
+.steps-toggle.open .caret { transform: rotate(180deg); }
+.steps { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.step { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 6px 2px; text-align: left; min-height: 40px; color: var(--text); font-size: 14px; }
+.step .box, .step-box { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--border2); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--on-accent); background: transparent; padding: 0; }
+.step.done .box, .step-box.done { background: var(--accent); border-color: var(--accent); }
+.step.done .st { color: var(--muted); text-decoration: line-through; }
+.step .box svg, .step-box svg { width: 14px; height: 14px; }
+.step-edit { display: grid; grid-template-columns: 30px minmax(0,1fr) 44px; gap: 8px; align-items: center; }
+.step-box { width: 26px; height: 26px; }
