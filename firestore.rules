@@ -11,6 +11,14 @@ service cloud.firestore {
                    && request.resource.data.data is string
                    && request.resource.data.data.size() < 900000;
     }
+    // Photos (homework proof), one document each, shrunk on the phone before upload.
+    match /photos/{pid} {
+      allow read, delete: if pid.matches('^[a-z0-9_.-]{2,24}__[a-z0-9]{4,20}$');
+      allow create, update: if pid.matches('^[a-z0-9_.-]{2,24}__[a-z0-9]{4,20}$')
+                   && request.resource.data.keys().hasOnly(['owner', 'data', 'at'])
+                   && request.resource.data.data is string
+                   && request.resource.data.data.size() < 800000;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

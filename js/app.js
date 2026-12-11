@@ -37,7 +37,10 @@
     { k: 'forest', n: 'Forest', l: ['#E4EFE2', '#F6FBF4', '#1E7A3C'], d: ['#0D1711', '#142219', '#5FD38A'] },
     { k: 'coffee', n: 'Coffee', l: ['#F3ECE4', '#FFFBF6', '#7A4A2B'], d: ['#17110D', '#211913', '#D9A066'] },
     { k: 'paper', n: 'Paper', l: ['#F7F3E8', '#FFFDF6', '#2B4C8C'], d: ['#1A1C22', '#22252D', '#9DB7F0'] },
-    { k: 'sand', n: 'Sand', l: ['#F3EAD8', '#FFF9EC', '#1F7A78'], d: ['#1A1712', '#24201A', '#5CC8C2'] }
+    { k: 'sand', n: 'Sand', l: ['#F3EAD8', '#FFF9EC', '#1F7A78'], d: ['#1A1712', '#24201A', '#5CC8C2'] },
+    { k: 'ocean', n: 'Ocean', l: ['#E6F0F5', '#F7FBFD', '#0E6E8C'], d: ['#0B141A', '#121F27', '#4FC3E8'] },
+    { k: 'lavender', n: 'Lavender', l: ['#EFEBF7', '#FBF9FE', '#6B46C1'], d: ['#13111A', '#1C1926', '#B79CFF'] },
+    { k: 'custom', n: 'Custom', l: ['#F4F5F7', '#FFFFFF', 'var(--custom-accent, #E4572E)'], d: ['#0F1115', '#171A21', 'var(--custom-accent, #E4572E)'] }
   ];
   const BUILTIN_VIEWS = [
     { id: 'main', name: 'Active', f: { prog: 'nottracking' } },
@@ -51,6 +54,14 @@
   const DUE_OPTS = [{ k: 'late', n: 'Late' }, { k: 'week', n: 'Next 7 days' }, { k: '14', n: 'Next 14 days' }, { k: 'has', n: 'Has a due date' }, { k: 'none', n: 'No due date' }];
   const SORTS = [{ k: 'priority', n: 'Priority' }, { k: 'due', n: 'Due date' }, { k: 'class', n: 'Class' }];
   const CLASS_HUES = ['blue', 'green', 'orange', 'purple', 'teal', 'magenta', 'yellow', 'red'];
+  function classHue(p) {
+    if (!p) return 'gray';
+    const mode = U().classColor || 'custom';
+    if (mode === 'day') return p.day === 'every' || !isAB() ? 'blue' : dayHue(p.day);
+    if (mode === 'random') { let h = (U().colorSeed || 0) * 7919; for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CLASS_HUES[h % CLASS_HUES.length]; }
+    return p.color || 'blue';
+  }
+  const classChip = (p) => U().classLabel === 'name' ? '<span class="cdot" style="background:var(--h-' + classHue(p) + '-fg)"></span>' + esc(p.short || p.name) : esc(p.code + ' ' + (p.short || p.name));
   const U = () => (S && S.settings.ui) || {};
   const EMPTY_FILTER = { q: '', cls: '', prog: '', type: '', turned: '', due: '', event: '', sort: 'priority' };
   const progOf = (k) => PROG.find((x) => x.k === k) || PROG[0];
@@ -103,6 +114,7 @@
     arrowL: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>', 18),
     chevDown: svg('<path d="M6 9l6 6 6-6"/>', 16),
     eye: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    camera: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 18),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 16),
     sort: svg('<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>', 16),
     undo: svg('<path d="M9 14l-5-5 5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 16),
@@ -129,7 +141,11 @@
   const fmtMed = (s) => (s ? DOW[pd(s).getDay()] + ', ' + MON[pd(s).getMonth()] + ' ' + pd(s).getDate() : 'No date');
   const fmtLong = (s) => DOWL[pd(s).getDay()] + ', ' + MONL[pd(s).getMonth()] + ' ' + pd(s).getDate();
   const flip = (d) => (d === 'red' ? 'black' : 'red');
-  const dayName = (d) => (d === 'red' ? 'Red' : 'Black');
+  const dayName = (d) => ((S && S.settings.dayLabels) || {})[d] || (d === 'red' ? 'Red' : 'Black');
+  const dayHue = (d) => ((S && S.settings.dayHues) || {})[d] || (d === 'red' ? 'red' : 'gray');
+  const dayCls = (d) => 'h-' + dayHue(d);
+  const art = (w) => (/^[aeiou8]/i.test(w) ? 'an' : 'a');
+  const DN = () => dayName('red') + ' / ' + dayName('black');
 
   // ---------- State ----------
   let S = null, user = null, pinHash = null, unsub = null, saveTimer = null;
@@ -161,7 +177,7 @@
     ['periods', 'presets', 'assignments', 'events', 'views'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
     const mt = (arr) => (arr || []).map((t) => OLD_TYPE[t] || t).filter((t, i, a) => a.indexOf(t) === i);
     s.assignments.forEach((a, i) => {
-      a.types = mt(a.types); a.fields = a.fields || {}; a.subtasks = Array.isArray(a.subtasks) ? a.subtasks : [];
+      a.types = mt(a.types); a.fields = a.fields || {}; a.subtasks = Array.isArray(a.subtasks) ? a.subtasks : []; a.photos = Array.isArray(a.photos) ? a.photos : [];
       a.progress = OLD_PROG[a.progress] || a.progress || 'todo';
       a.turnedIn = OLD_TURN[a.turnedIn] || a.turnedIn || 'no';
       if (a.order == null) a.order = i + 1;
@@ -229,12 +245,12 @@
     const sc = S.settings.schedule;
     if (kind === 'alt') sc.alt = { date, day }; else sc.anchor = { date, day };
     commit();
-    toast(fmtMed(date) + ' is a ' + dayName(day) + ' day. The app works out the rest.');
+    toast(fmtMed(date) + ' is ' + art(dayName(day)) + ' ' + dayName(day) + ' day. The app works out the rest.');
   }
   function dayBadge(s, big) {
     const dt = dayType(s);
     const parts = [];
-    if (dt) parts.push('<span class="pill ' + (dt === 'red' ? 'red' : 'blk') + '"' + (big ? ' style="font-size:13px"' : '') + '>' + dayName(dt) + ' day</span>');
+    if (dt) parts.push('<span class="pill ' + dayCls(dt) + '"' + (big ? ' style="font-size:13px"' : '') + '>' + dayName(dt) + ' day</span>');
     if (isNoSchool(s)) parts.push('<span class="pill h-gray">No school</span>');
     else if (isHalfDay(s)) parts.push('<span class="pill h-orange">Half day</span>');
     return parts.join(' ');
@@ -351,7 +367,20 @@
   function applyTheme() {
     const th = (S && S.settings.theme) || localStorage.getItem('planner:theme') || 'default';
     const mode = currentMode();
-    document.documentElement.dataset.theme = THEMES.find((t) => t.k === th) ? th : 'default';
+    const isCustom = th === 'custom';
+    document.documentElement.dataset.theme = isCustom ? 'default' : (THEMES.find((t) => t.k === th) ? th : 'default');
+    document.documentElement.dataset.custom = isCustom ? '1' : '0';
+    const acc = (S && S.settings.accent) || localStorage.getItem('planner:accent') || '#E4572E';
+    document.documentElement.style.setProperty('--custom-accent', acc);
+    if (isCustom) {
+      const hex = acc.replace('#', ''); const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+      const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      const dark = currentMode() === 'dark';
+      const base = dark && lum < 0.55 ? 'color-mix(in srgb, ' + acc + ' 65%, white)' : (!dark && lum > 0.6 ? 'color-mix(in srgb, ' + acc + ' 60%, black)' : acc);
+      document.documentElement.style.setProperty('--accent', base);
+      document.documentElement.style.setProperty('--on-accent', dark ? '#0b0b0b' : (lum > 0.6 ? '#111' : '#fff'));
+      localStorage.setItem('planner:accent', acc);
+    } else { document.documentElement.style.removeProperty('--accent'); document.documentElement.style.removeProperty('--on-accent'); }
     document.documentElement.dataset.mode = mode;
     const u = U();
     document.documentElement.dataset.contrast = u.contrast || 'normal';
@@ -393,9 +422,9 @@
   // ---------- Pieces ----------
   function classPill(id) {
     const p = period(id);
-    if (U().classLabel === 'name') return p ? '<span class="cname" style="color:var(--h-' + (p.color || 'blue') + '-fg)" title="' + esc(p.code) + '">' + esc(p.short || p.name) + '</span>' : '<span class="cname muted">No class</span>';
+    if (U().classLabel === 'name') return p ? '<span class="cname" style="color:var(--h-' + classHue(p) + '-fg)" title="' + esc(p.code) + '">' + esc(p.short || p.name) + '</span>' : '<span class="cname muted">No class</span>';
     if (!p) return '<span class="pill blk">—</span>';
-    const cls = isAB() && p.day !== 'every' ? (p.day === 'red' ? 'red' : 'blk') : 'h-blue';
+    const cls = isAB() && p.day !== 'every' ? dayCls(p.day) : 'h-blue';
     return '<span class="pill ' + cls + '" title="' + esc(p.name) + '">' + esc(p.code) + '</span>';
   }
   const className = (id) => (period(id) ? period(id).name : 'No class');
@@ -412,6 +441,7 @@
     const subs = [period(a.classId) ? period(a.classId).short || period(a.classId).name : 'No class'];
     if (a.progress !== 'todo') subs.push(progOf(a.progress).n);
     if (a.subtasks && a.subtasks.length) subs.push(stepCount(a));
+    if (a.photos && a.photos.length) subs.push('📷 ' + a.photos.length);
     if (a.grade) subs.push('grade ' + a.grade);
     return '<div class="row clickable" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) +
       '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(subs.join(' · ')) + '</div></div>' +
@@ -424,9 +454,9 @@
   function sideClasses() {
     const t = dayType(today());
     const grp = (label, ps, isToday) => !ps.length ? '' : '<div class="nav-head"><span>' + label + '</span>' + (isToday ? '<span style="color:var(--accent)">Today</span>' : '') + '</div>' +
-      ps.map((p) => '<a class="nav" href="#/work" data-a="filterclass" data-id="' + p.id + '">' + (U().classLabel === 'name' ? '<span class="cdot" style="background:var(--h-' + (p.color || 'blue') + '-fg)"></span>' : classPill(p.id)) + esc(p.name) + '</a>').join('');
+      ps.map((p) => '<a class="nav" href="#/work" data-a="filterclass" data-id="' + p.id + '">' + (U().classLabel === 'name' ? '<span class="cdot" style="background:var(--h-' + classHue(p) + '-fg)"></span>' : classPill(p.id)) + esc(p.name) + '</a>').join('');
     if (!isAB()) return grp('Classes', sortedPeriods(), false);
-    return grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), t === 'red') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), t === 'black') + grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), false);
+    return grp(dayName('red') + ' day', sortedPeriods().filter((p) => p.day === 'red'), t === 'red') + grp(dayName('black') + ' day', sortedPeriods().filter((p) => p.day === 'black'), t === 'black') + grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), false);
   }
   function shell(content) {
     const r = route();
@@ -461,15 +491,15 @@
     if (dt) title = dayName(dt) + ' day';
     else if (!school) title = isNoSchool(t) ? 'No school' : 'Weekend';
     let badges = '';
-    if (dt) badges = '<span class="pill ' + (dt === 'red' ? 'red' : 'blk') + '" style="font-size:13px">' + sortedPeriods().filter((p) => p.day === dt || p.day === 'every').map((p) => esc(p.code)).join(' · ') + '</span>';
+    if (dt) badges = '<span class="pill ' + dayCls(dt) + '" style="font-size:13px">' + sortedPeriods().filter((p) => p.day === dt || p.day === 'every').map((p) => esc(p.code)).join(' · ') + '</span>';
     if (isHalfDay(t)) badges += ' <span class="pill h-orange" style="font-size:13px">Half day</span>';
-    if (!school && isAB()) { const nd = nextSchoolDay(t), ndt = dayType(nd); if (ndt) badges += ' <span class="pill blk" style="font-size:13px">' + esc(fmtShort(nd)) + ' is ' + dayName(ndt) + '</span>'; }
-    const swap = dt ? '<button class="linkish" data-a="swapday" data-v="' + t + '">Not a ' + dayName(dt) + ' day? Switch today</button>' : '';
+    if (!school && isAB()) { const nd = nextSchoolDay(t), ndt = dayType(nd); if (ndt) badges += ' <span class="pill ' + dayCls(ndt) + '" style="font-size:13px">' + esc(fmtShort(nd)) + ' is ' + dayName(ndt) + '</span>'; }
+    const swap = dt ? '<button class="linkish" data-a="swapday" data-v="' + t + '">Not ' + art(dayName(dt)) + ' ' + dayName(dt) + ' day? Switch today</button>' : '';
 
     let banner = '';
     const need = needDayInfo();
     if (!S.periods.length) banner = '<div class="banner">' + I.sparkle + '<div style="flex:1;min-width:200px"><b>Start by adding your classes.</b><div class="small muted">Add each period and which day it meets. Then pick your schedule in Settings.</div></div><a class="btn sm primary" href="#/classes">Add classes</a></div>';
-    else if (need) banner = '<div class="banner">' + I.cal + '<div style="flex:1;min-width:200px"><b>Is ' + esc(need.date === t ? 'today' : fmtMed(need.date)) + ' a Red or Black day?</b><div class="small muted">' + (need.kind === 'alt' ? 'Wednesdays switch every week. Answer once and the app keeps track.' : 'Answer once and the app works out every other day.') + '</div></div>' +
+    else if (need) banner = '<div class="banner">' + I.cal + '<div style="flex:1;min-width:200px"><b>Is ' + esc(need.date === t ? 'today' : fmtMed(need.date)) + ' ' + art(dayName('red')) + ' ' + dayName('red') + ' or ' + dayName('black') + ' day?</b><div class="small muted">' + (need.kind === 'alt' ? 'Wednesdays switch every week. Answer once and the app keeps track.' : 'Answer once and the app works out every other day.') + '</div></div>' +
       '<button class="btn sm" data-a="answerday" data-k="' + need.kind + '" data-d="' + need.date + '" data-v="red">Red</button><button class="btn sm" data-a="answerday" data-k="' + need.kind + '" data-d="' + need.date + '" data-v="black">Black</button></div>';
 
     const stat = (k, v, view, warn, icon) => '<a class="stat" href="#/work" data-a="view" data-v="' + view + '"><div class="k" style="display:flex;gap:6px;align-items:center">' + I[icon] + k + '</div><div class="v"' + (warn ? ' style="color:var(--warn)"' : '') + '>' + v + '</div></a>';
@@ -564,7 +594,8 @@
     if (w.sort === 'due') list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || byOrder(a, b));
     else if (w.sort === 'class') list.sort((a, b) => ((period(a.classId) || {}).code || 'Z').localeCompare((period(b.classId) || {}).code || 'Z', undefined, { numeric: true }) || byOrder(a, b));
     else list.sort(byOrder);
-    const drag = w.sort === 'priority';
+    const drag = false;
+    if (ui.reorder) list.sort(byOrder);
     const views = BUILTIN_VIEWS.concat(S.views.map((v) => Object.assign({ custom: true }, v)));
     const fchip = (key, label) => '<span class="fchip"><button type="button" data-a="menu" data-kind="fval-' + key + '" data-target="filter">' + label + I.caret + '</button><button type="button" class="fx" data-a="clearf" data-v="' + key + '" aria-label="Remove filter">' + I.x + '</button></span>';
     const active = FILTER_KEYS.filter((k) => w[k] && !(k === 'prog' && w.prog === 'nottracking'));
@@ -575,26 +606,33 @@
     const viewChips = '<div class="views chips scroll">' + views.map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
       '<button class="chip" data-a="saveview" style="border-style:dashed">' + I.bookmark + 'Save view</button></div>';
     const head = '<div class="tr th"><div></div><div>#</div><div>Progress</div><div>Class</div><div>Task</div><div class="c-types">Type</div><div class="c-turn">Turned in</div><div>Due</div></div>';
-    const rows = list.map((a) => '<div class="tr ' + (a.progress === 'tracking' ? 'dim' : '') + '" data-row="' + a.id + '"' + (drag ? ' draggable="true"' : '') + '>' +
+    const rows = list.map((a) => '<div class="tr ' + (a.progress === 'tracking' ? 'dim' : '') + '" data-row="' + a.id + '"' + '' + '>' +
       '<div class="c-handle handle">' + (drag ? I.grip : '') + '</div><div class="c-num muted small">' + a.order + '</div>' +
       '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
       '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + (U().classLabel === 'name' ? '' : '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span>') + '</div>' +
-      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([U().showAgo ? agoLabel(a.assigned) : '', a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([U().showAgo ? agoLabel(a.assigned) : '', a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : '', a.photos.length ? a.photos.length + (a.photos.length === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       (a.subtasks.length ? '<button type="button" class="steps-toggle ' + (ui.openSteps[a.id] ? 'open' : '') + '" data-a="togglesteps" data-id="' + a.id + '">' + I.list + stepCount(a) + '<span class="caret">' + I.caret + '</span></button>' + (ui.openSteps[a.id] ? stepsList(a) : '') : '') + '</div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
       '<div class="c-turn ' + ((a.progress === 'done' && a.turnedIn === 'no') || a.turnedIn === 'yes' ? 'show' : '') + '" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + (a.turnedIn === 'na' && a.progress !== 'done' ? '<span class="muted small" style="padding-left:4px">—</span>' : dd('turn', 'task:' + a.id, a.turnedIn)) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
       '<div class="c-due due ' + dueClass(a) + '">' + dueText(a) + '</div></div>').join('');
     const hidden = showDone() ? 0 : S.assignments.filter((a) => a.turnedIn === 'yes').length;
-    return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' shown' + (hidden ? ' · ' + hidden + ' turned in hidden' : '') + '<span class="desk-only">' + (drag ? ' · drag rows to reorder' : '') + '</span></div></div>' +
+    if (ui.reorder) {
+      const ro = list.map((a, i) => '<div class="tr ro' + (ui.flash === a.id ? ' flash' : '') + '" data-row="' + a.id + '"><button type="button" class="drag-h" data-drag="' + a.id + '" aria-label="Drag to reorder ' + esc(a.description) + '">' + I.grip + '</button>' +
+        '<div class="ro-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + classPill(a.classId) + (a.due ? ' <span class="due ' + dueClass(a) + '">' + dueText(a) + '</span>' : '') + '</div></div>' +
+        '<div class="ro-arrows"><button type="button" class="icon-btn sm" data-a="move1" data-id="' + a.id + '" data-v="up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>' + I.up + '</button><button type="button" class="icon-btn sm" data-a="move1" data-id="' + a.id + '" data-v="down" aria-label="Move down"' + (i === list.length - 1 ? ' disabled' : '') + '>' + I.down + '</button></div></div>').join('');
+      return '<header class="head"><div><h1>Reorder</h1><div class="muted small">Drag the handle, or use the arrows. Top = do first.</div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="reorder">' + I.check + 'Done</button></div></header>' +
+        '<div class="table ro-list">' + (ro || '<div class="empty">Nothing to reorder.</div>') + '</div>';
+    }
+    return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' shown' + (hidden ? ' · ' + hidden + ' turned in hidden' : '') + '</div></div>' +
       '<div class="actions"><button class="btn" data-a="exportcsv">' + I.dl + 'Export CSV</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
-      viewChips + filters + '<div class="toolbar">' + switchHtml(showDone(), 'Show turned in') + '</div><div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
+      viewChips + filters + '<div class="toolbar">' + switchHtml(showDone(), 'Show turned in') + '<button type="button" class="chip" data-a="reorder">' + I.sort + 'Reorder</button></div><div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
   }
 
   function pageEvents() {
     const t = today();
     const up = S.events.filter((e) => !e.date || e.date >= t).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
     const past = S.events.filter((e) => e.date && e.date < t).sort((a, b) => b.date.localeCompare(a.date));
-    return '<header class="head"><div><h1>Events</h1><div class="muted small">Tests, quizzes, due dates, half days and days off. "No school" days are skipped when counting Red/Black days.</div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addevent">' + I.plus + 'Event</button></div></header>' +
+    return '<header class="head"><div><h1>Events</h1><div class="muted small">Tests, quizzes, due dates, half days and days off. "No school" days are skipped when counting ' + DN() + ' days.</div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addevent">' + I.plus + 'Event</button></div></header>' +
       '<section class="card">' + cardHead('cal', 'Upcoming') + (up.map(eventRow).join('') || '<div class="empty">No upcoming events.</div>') + '</section>' +
       (past.length ? '<details class="card"><summary style="cursor:pointer;font-weight:600">Past events (' + past.length + ')</summary>' + past.map(eventRow).join('') + '</details>' : '');
   }
@@ -606,9 +644,9 @@
         '<button class="btn sm" data-a="add" data-class="' + p.id + '" aria-label="Add assignment for ' + esc(p.name) + '" title="Add assignment">' + I.plus + '</button><button class="btn sm" data-a="editperiod" data-id="' + p.id + '">' + I.pencil + 'Edit</button></div>';
     };
     const grp = (title, ps, empty) => '<section class="card list-card">' + cardHead('book', title) + (ps.map(row).join('') || '<div class="empty">' + empty + '</div>') + '</section>';
-    const sched = isAB() ? 'Red/Black days' : 'same classes every day';
+    const sched = isAB() ? DN() + ' days' : 'same classes every day';
     const body = isAB()
-      ? '<div class="two stack-phone" style="gap:16px;align-items:start">' + grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), 'No Red day classes yet.') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), 'No Black day classes yet.') + '</div>' + (S.periods.some((p) => p.day === 'every') ? grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), '') : '')
+      ? '<div class="two stack-phone" style="gap:16px;align-items:start">' + grp(dayName('red') + ' day', sortedPeriods().filter((p) => p.day === 'red'), 'No ' + dayName('red') + ' day classes yet.') + grp(dayName('black') + ' day', sortedPeriods().filter((p) => p.day === 'black'), 'No ' + dayName('black') + ' day classes yet.') + '</div>' + (S.periods.some((p) => p.day === 'every') ? grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), '') : '')
       : grp('Periods', sortedPeriods(), 'No periods yet. Add Period 1, Period 2, and so on.');
     return '<header class="head"><div><h1>Classes &amp; periods</h1><div class="muted small">Schedule: ' + sched + ' · <a href="#/settings">change</a></div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addperiod">' + I.plus + 'Class</button></div></header>' + body;
   }
@@ -632,34 +670,27 @@
     const sc = S.settings.schedule, mode = currentMode();
     const themes = THEMES.map((th) => '<button class="theme-sw ' + (S.settings.theme === th.k ? 'on' : '') + '" data-a="theme" data-v="' + th.k + '"><span style="font-weight:600">' + th.n + '</span><span class="dots">' + th.l.map((c) => '<i style="background:' + c + '"></i>').join('') + '<span style="width:6px"></span>' + th.d.map((c) => '<i style="background:' + c + '"></i>').join('') + '</span></button>').join('');
     const segBtn = (on, a, v, label) => '<button class="' + (on ? 'on' : '') + '" data-a="' + a + '" data-v="' + v + '">' + label + '</button>';
-    let schedule = '<div class="field"><span class="lbl">Schedule type</span><div class="seg">' + segBtn(isAB(), 'schedmode', 'ab', 'Red / Black days') + segBtn(!isAB(), 'schedmode', 'standard', 'Same classes every day') + '</div>' +
-      '<div class="help">' + (isAB() ? 'Classes meet on Red days or Black days.' : 'A regular schedule (for example 7 periods every day).') + '</div></div>';
+    let schedule = '<div class="field"><span class="lbl">Schedule type</span><div class="seg">' + segBtn(isAB(), 'schedmode', 'ab', DN() + ' days') + segBtn(!isAB(), 'schedmode', 'standard', 'Same classes every day') + '</div>' +
+      '<div class="help">' + (isAB() ? 'Classes meet on ' + dayName('red') + ' days or ' + dayName('black') + ' days.' : 'A regular schedule (for example 7 periods every day).') + '</div></div>';
     if (isAB()) {
-      const opt = (w) => '<label>' + DOW[w] + '<select class="wd wd-' + sc.week[w] + '" data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
-      schedule += '<div class="field"><span class="lbl">How Red and Black days work</span><div class="seg">' + segBtn(sc.pattern === 'weekly', 'pattern', 'weekly', 'Same pattern every week') + segBtn(sc.pattern === 'daily', 'pattern', 'daily', 'Switches every school day') + '</div></div>';
-      if (sc.pattern === 'weekly') {
-        schedule += '<div class="week-grid">' + [1, 2, 3, 4, 5].map(opt).join('') + '</div><div class="help">"Switches" means that weekday flips between Red and Black each week.</div>';
-        if (Object.values(sc.week).includes('alt')) {
-          let d = today(); for (let i = 0; i < 14 && !(sc.week[pd(d).getDay()] === 'alt'); i++) d = addDays(d, 1);
-          const cur = baseDayType(d);
-          schedule += '<div class="field"><span class="lbl">' + esc(fmtMed(d)) + ' is a…</span><div class="seg">' + segBtn(cur === 'red', 'altday', 'red|' + d, 'Red day') + segBtn(cur === 'black', 'altday', 'black|' + d, 'Black day') + '</div></div>';
-        }
-      } else {
-        const t = isSchoolDay(today()) ? today() : nextSchoolDay(today());
-        const cur = baseDayType(t);
-        schedule += '<div class="field"><span class="lbl">' + (t === today() ? 'Today' : esc(fmtMed(t))) + ' is a…</span><div class="seg">' + segBtn(cur === 'red', 'anchorday', 'red|' + t, 'Red day') + segBtn(cur === 'black', 'anchorday', 'black|' + t, 'Black day') + '</div></div>';
-      }
+      const summary = sc.pattern === 'daily' ? 'Switches every school day' : [1, 2, 3, 4, 5].map((w) => DOW[w] + ' ' + (sc.week[w] === 'alt' ? '⇄' : dayName(sc.week[w]))).join(' · ');
+      const t = today();
+      schedule += '<div class="field"><span class="lbl">Your week</span><div class="week-sum">' + [1, 2, 3, 4, 5].map((w) => { const d = addDays(mondayOf(t), w - 1); const dt = isSchoolDay(d) ? (S.settings.overrides[d] || baseDayType(d)) : null; return '<div class="wk ' + (d === t ? 'today' : '') + '"><span>' + DOW[w] + '</span><b class="pill ' + (dt ? dayCls(dt) : 'h-none') + '">' + (dt ? dayName(dt) : '–') + '</b></div>'; }).join('') + '</div>' +
+        '<div class="help">' + esc(summary) + '</div><button class="btn sm" style="align-self:flex-start" data-a="editweek">' + I.pencil + 'Edit week</button></div>';
       const ov = Object.keys(S.settings.overrides).filter((d) => d >= today()).sort();
       if (ov.length) schedule += '<div class="help">Switched by hand: ' + ov.map((d) => esc(fmtShort(d)) + ' → ' + dayName(S.settings.overrides[d]) + ' <button class="linkish" data-a="clearov" data-v="' + d + '">undo</button>').join(', ') + '</div>';
     }
     schedule += '<div class="help">Add <b>No school</b> and <b>Half day</b> events on the <a href="#/events">Events</a> page.</div>';
     return '<header class="head"><h1>Settings</h1></header>' +
       '<section class="card">' + cardHead('sparkle', 'Look') + '<div class="field"><span class="lbl">Light or dark</span><div class="seg">' + segBtn(mode === 'light', 'setmode', 'light', I.sun + 'Light') + segBtn(mode === 'dark', 'setmode', 'dark', I.moon + 'Dark') + '</div></div>' +
-      '<div class="field"><span class="lbl">Theme</span><div class="theme-grid">' + themes + '</div></div></section>' +
+      '<div class="field"><span class="lbl">Theme</span><div class="theme-grid">' + themes + '</div></div>' +
+      (S.settings.theme === 'custom' ? '<div class="field"><span class="lbl">Your accent color</span><div class="accent-row"><input type="color" data-a2="accent" value="' + esc(S.settings.accent || '#E4572E') + '" aria-label="Accent color">' + ['#E4572E', '#F59E0B', '#10B981', '#06B6D4', '#3B82F6', '#8B5CF6', '#EC4899', '#64748B'].map((c) => '<button type="button" class="sw" data-a="accent" data-v="' + c + '" style="background:' + c + '" aria-label="' + c + '"></button>').join('') + '</div></div>' : '') +
+      '</section>' +
       '<section class="card">' + cardHead('eye', 'Display') +
       '<div class="field"><span class="lbl">Contrast</span><div class="seg">' + segBtn(U().contrast !== 'high', 'uiset', 'contrast|normal', 'Normal') + segBtn(U().contrast === 'high', 'uiset', 'contrast|high', 'High contrast') + '</div></div>' +
       '<div class="field"><span class="lbl">Text size</span><div class="seg">' + [['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['xl', 'Extra large']].map((o) => segBtn(U().textSize === o[0], 'uiset', 'textSize|' + o[0], o[1])).join('') + '</div></div>' +
       '<div class="field"><span class="lbl">Spacing</span><div class="seg">' + segBtn(U().density !== 'compact', 'uiset', 'density|roomy', 'Roomy') + segBtn(U().density === 'compact', 'uiset', 'density|compact', 'Compact') + '</div></div>' +
+      '<div class="field"><span class="lbl">Class colors</span><div class="seg">' + segBtn((U().classColor || 'custom') === 'custom', 'uiset', 'classColor|custom', 'My colors') + segBtn(U().classColor === 'day', 'uiset', 'classColor|day', 'Day color') + segBtn(U().classColor === 'random', 'uiset', 'classColor|random', 'Random') + '</div>' + (U().classColor === 'random' ? '<button class="linkish" style="align-self:flex-start" data-a="reshuffle">Shuffle colors</button>' : '') + '</div>' +
       '<div class="field"><span class="lbl">Show classes as</span><div class="seg">' + segBtn(U().classLabel !== 'name', 'uiset', 'classLabel|code', 'Period tag (R2)') + segBtn(U().classLabel === 'name', 'uiset', 'classLabel|name', 'Colored name') + '</div><div class="help">Change a class color in Classes, then Edit.</div></div>' +
       '<div class="toggles">' + uiSwitch('showHero', '"Do this next" card on Home') + uiSwitch('focusDash', 'Focus mode: Home shows only the essentials') + uiSwitch('showAgo', 'Show "assigned … ago"') + uiSwitch('showTypes', 'Show type tags in All work') + uiSwitch('reduceMotion', 'Reduce motion') + '</div></section>' +
       '<section class="card">' + cardHead('cal', 'Schedule') + schedule + '</section>' +
@@ -714,7 +745,7 @@
   }
 
   // ---------- Onboarding ----------
-  const obSteps = () => (isAB() ? ['Schedule', 'Classes', 'Red/Black days', 'Look', 'Done'] : ['Schedule', 'Classes', 'Look', 'Done']);
+  const obSteps = () => (isAB() ? ['Schedule', 'Classes', 'Days', 'Look', 'Done'] : ['Schedule', 'Classes', 'Look', 'Done']);
   function obRows() {
     if (ui.ob.rows) return ui.ob.rows;
     if (S.periods.length) ui.ob.rows = S.periods.map((p) => ({ id: p.id, code: p.code, name: p.name, short: p.short, day: p.day }));
@@ -731,7 +762,7 @@
     let body = '';
     if (name === 'Schedule') {
       body = '<h1>How does your school schedule work?</h1><div class="muted">You can change this later in Settings.</div>' +
-        '<div style="display:flex;gap:10px;flex-wrap:wrap">' + pick(isAB(), 'sched-ab', 'Red / Black days', 'Different classes on alternating days') + pick(!isAB(), 'sched-standard', 'Regular', 'Same classes every day (like 7 periods)') + '</div>';
+        '<div style="display:flex;gap:10px;flex-wrap:wrap">' + pick(isAB(), 'sched-ab', DN() + ' days', 'Different classes on alternating days') + pick(!isAB(), 'sched-standard', 'Regular', 'Same classes every day (like 7 periods)') + '</div>';
     } else if (name === 'Classes') {
       const rows = obRows();
       const group = (day, title, hint) => {
@@ -741,16 +772,12 @@
           '<button class="btn sm ghost" style="align-self:flex-start" data-a="ob" data-v="addrow-' + day + '">' + I.plus + 'Add a class</button></section>';
       };
       body = '<h1>Add your classes</h1><div class="muted">Type each class name. Leave a box empty to skip that period.</div>' +
-        (isAB() ? group('red', 'Red day', 'R1, R2…') + group('black', 'Black day', 'B1, B2…') + (rows.some((r) => r.day === 'every') ? group('every', 'Every day', '') : '') : group('every', 'Periods', 'Same classes every day'));
-    } else if (name === 'Red/Black days') {    } else if (name === 'Red/Black days') {
-      const sc = S.settings.schedule;
-      const opt = (w) => '<label>' + DOW[w] + '<select class="wd wd-' + sc.week[w] + '" data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
-      let d = today(); for (let i = 0; i < 14 && sc.week[pd(d).getDay()] !== 'alt'; i++) d = addDays(d, 1);
-      const hasAlt = Object.values(sc.week).includes('alt'), cur = hasAlt ? baseDayType(d) : null;
-      body = '<h1>Which days are Red and which are Black?</h1><div class="muted">Set each weekday. "Switches" means that day flips between Red and Black every week.</div>' +
-        '<div class="week-grid">' + [1, 2, 3, 4, 5].map(opt).join('') + '</div>' +
-        (hasAlt ? '<div class="field"><span class="lbl">' + esc(fmtMed(d)) + ' is a…</span><div class="seg"><button class="' + (cur === 'red' ? 'on' : '') + '" data-a="altday" data-v="red|' + d + '">Red day</button><button class="' + (cur === 'black' ? 'on' : '') + '" data-a="altday" data-v="black|' + d + '">Black day</button></div></div>' : '') +
-        '<div class="help">If your school switches every single school day instead, you can pick that in Settings.</div>';
+        (isAB() ? group('red', dayName('red') + ' day', 'R1, R2…') + group('black', dayName('black') + ' day', 'B1, B2…') + (rows.some((r) => r.day === 'every') ? group('every', 'Every day', '') : '') : group('every', 'Periods', 'Same classes every day'));
+    } else if (name === 'Days') {
+      const sc = S.settings.schedule, t = today();
+      body = '<h1>Set up your week</h1><div class="muted">Tell the app which days are ' + esc(dayName('red')) + ' and ' + esc(dayName('black')) + ', and what you call them.</div>' +
+        '<div class="week-sum">' + [1, 2, 3, 4, 5].map((w) => { const d = addDays(mondayOf(t), w - 1); const dt = isSchoolDay(d) ? (S.settings.overrides[d] || baseDayType(d)) : null; return '<div class="wk"><span>' + DOW[w] + '</span><b class="pill ' + (dt ? dayCls(dt) : 'h-none') + '">' + (dt ? esc(dayName(dt)) : (sc.week[w] === 'alt' ? '⇄' : '–')) + '</b></div>'; }).join('') + '</div>' +
+        '<button class="btn primary" style="align-self:flex-start" data-a="editweek">' + I.pencil + 'Set up week</button>';
     } else if (name === 'Look') {
       const mode = currentMode();
       body = '<h1>Pick a look</h1>' +
@@ -860,7 +887,7 @@
       '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes) + '</textarea></label>'
     ) : '<button type="button" class="btn ghost" style="align-self:flex-start;padding:0" data-a="set" data-k="more" data-v="1">' + I.plus + 'Steps, event and notes</button>';
     return '<div class="sheet-head"><h2>New assignment</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
-      (ps.length ? '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + ps.map((x) => chip(m.classId === x.id, 'setclass', 'classId', x.id, esc(x.code + ' ' + (x.short || x.name)))).join('') + '</div></div>'
+      (ps.length ? '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + ps.map((x) => chip(m.classId === x.id, 'setclass', 'classId', x.id, classChip(x))).join('') + '</div></div>'
         : '<div class="banner"><div style="flex:1">No classes yet.</div><a class="btn sm" href="#/classes" data-a="close">Add classes</a></div>') +
       '<div class="field"><span class="lbl">Preset</span><div class="chips scroll">' + presetsFor(m.classId).map((x) => chip(m.presetId === x.id, 'setpreset', 'presetId', x.id, esc(x.name))).join('') + '</div></div>' +
       fieldHtml +
@@ -901,6 +928,7 @@
       '<div class="field"><span class="lbl">Due</span><div class="duebox"><input type="date" class="inp" data-m="due" value="' + esc(m.due || '') + '" aria-label="Due date">' + timeInput(m) + '</div>' +
       '<div class="chips sm scroll">' + chip(false, 'duequick', 'due', 'next', 'Next class') + chip(false, 'duequick', 'due', 'tomorrow', 'Tomorrow') + timeChip(m) + chip(false, 'duequick', 'due', 'none', 'No date') + '</div></div>' +
       '<label class="field inline"><span class="lbl">Assigned</span><input type="date" class="inp" data-m="assigned" value="' + esc(m.assigned || '') + '"></label>' +
+      photoStrip(m) +
       stepsEditor(m) +
       '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
       '<label class="field"><span class="lbl">Grade (optional)</span><input class="inp" data-m="grade" value="' + esc(m.grade || '') + '" placeholder="95%, 18/20, A-"></label>' +
@@ -916,19 +944,42 @@
     return '<div class="sheet-head"><h2>' + (m.isNew ? 'New event' : 'Edit event') + '</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
       '<div class="field"><span class="lbl">Type</span><div class="chips">' + EVENT_TYPES.map((x) => chip(m.type === x.k, 'evtype', 'type', x.k, I[x.i] + esc(x.k))).join('') + '</div></div>' +
       '<label class="field"><span class="lbl">Title</span><input class="inp" data-m="title" value="' + esc(m.title) + '" placeholder="' + (m.type === 'Half day' || m.type === 'No school' ? m.type : 'Ch. 5 test') + '" data-focus></label>' +
-      '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + chip(!m.classId, 'set', 'classId', '', 'General (no class)') + sortedPeriods().map((p) => chip(m.classId === p.id, 'set', 'classId', p.id, esc(p.code + ' ' + (p.short || p.name)))).join('') + '</div></div>' +
+      '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + chip(!m.classId, 'set', 'classId', '', 'General (no class)') + sortedPeriods().map((p) => chip(m.classId === p.id, 'set', 'classId', p.id, classChip(p))).join('') + '</div></div>' +
       '<div class="two"><label class="field"><span class="lbl">Date (blank = not set yet)</span><input type="date" class="inp" data-m="date" value="' + esc(m.date || '') + '"></label>' +
       '<label class="field"><span class="lbl">Time (optional)</span><input type="time" class="inp" data-m="time" value="' + esc(m.time || '') + '"></label></div>' +
-      (m.type === 'No school' ? '<div class="help">This day is skipped when counting Red/Black days.</div>' : '') +
+      (m.type === 'No school' ? '<div class="help">This day is skipped when counting ' + DN() + ' days.</div>' : '') +
       '<label class="field"><span class="lbl">Grade (optional)</span><input class="inp" data-m="grade" value="' + esc(m.grade || '') + '" placeholder="95%, 18/20, A-"></label>' +
       '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes || '') + '</textarea></label>' +
       (m.isNew ? '' : '<div class="field"><span class="lbl">Prep tasks</span>' + (linked.map((a) => taskRow(a)).join('') || '<div class="empty">None linked yet.</div>') + '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addprep">' + I.plus + 'Prep task</button></div>') +
       '<div class="sheet-foot">' + (m.isNew ? '' : '<button class="btn danger" data-a="delevent">' + I.trash + 'Delete</button>') + '<button class="btn primary" data-a="saveevent">' + I.save + 'Save</button></div>';
   }
 
+  function sheetWeek(m) {
+    const optBtn = (w, v, label) => '<button type="button" class="wbtn ' + (m.week[w] === v ? 'on ' + (v === 'alt' ? 'alt' : '') : '') + '"' + (m.week[w] === v && v !== 'alt' ? ' style="background:var(--h-' + m.hues[v] + '-bg);color:var(--h-' + m.hues[v] + '-fg)"' : '') + ' data-a="wkset" data-k="' + w + '" data-v="' + v + '">' + label + '</button>';
+    const names = '<div class="two"><label class="field"><span class="lbl">First day name</span><input class="inp" data-m="labels.red" value="' + esc(m.labels.red) + '" placeholder="Red"></label><label class="field"><span class="lbl">Second day name</span><input class="inp" data-m="labels.black" value="' + esc(m.labels.black) + '" placeholder="Black"></label></div>' +
+      '<div class="two"><div class="field"><span class="lbl">Color</span><div class="swatches">' + CLASS_HUES.concat(['gray']).map((h) => '<button type="button" class="sw sm ' + (m.hues.red === h ? 'on' : '') + '" data-a="set" data-k="hues.red" data-v="' + h + '" style="background:var(--h-' + h + '-fg)" aria-label="' + h + '"></button>').join('') + '</div></div>' +
+      '<div class="field"><span class="lbl">Color</span><div class="swatches">' + CLASS_HUES.concat(['gray']).map((h) => '<button type="button" class="sw sm ' + (m.hues.black === h ? 'on' : '') + '" data-a="set" data-k="hues.black" data-v="' + h + '" style="background:var(--h-' + h + '-fg)" aria-label="' + h + '"></button>').join('') + '</div></div></div>';
+    const R = esc(m.labels.red || 'Red'), B = esc(m.labels.black || 'Black');
+    let body = '<div class="sheet-head"><h2>Your week</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      '<div class="field"><span class="lbl">What are your two days called?</span><div class="help">Most schools use Red/Black or A/B.</div></div>' + names +
+      '<div class="divider"></div>' +
+      '<div class="field"><span class="lbl">How do they repeat?</span><div class="seg">' + '<button class="' + (m.pattern === 'weekly' ? 'on' : '') + '" data-a="set" data-k="pattern" data-v="weekly">Same each week</button><button class="' + (m.pattern === 'daily' ? 'on' : '') + '" data-a="set" data-k="pattern" data-v="daily">Alternate daily</button></div></div>';
+    if (m.pattern === 'weekly') {
+      body += '<div class="wk-rows">' + [1, 2, 3, 4, 5].map((w) => '<div class="wk-row"><span class="wk-d">' + DOWL[w] + '</span><div class="wk-opts">' + optBtn(w, 'red', R) + optBtn(w, 'black', B) + optBtn(w, 'alt', 'Switches') + '</div></div>').join('') + '</div>' +
+        '<div class="help">Pick <b>Switches</b> for a day that flips between ' + R + ' and ' + B + ' every week.</div>';
+      if (Object.values(m.week).includes('alt')) {
+        let d = today(); for (let i = 0; i < 14 && m.week[pd(d).getDay()] !== 'alt'; i++) d = addDays(d, 1);
+        body += '<div class="field"><span class="lbl">Which is ' + esc(fmtMed(d)) + '?</span><div class="seg"><button class="' + (m.altDay === 'red' && m.altDate === d ? 'on' : '') + '" data-a="wkalt" data-k="' + d + '" data-v="red">' + R + '</button><button class="' + (m.altDay === 'black' && m.altDate === d ? 'on' : '') + '" data-a="wkalt" data-k="' + d + '" data-v="black">' + B + '</button></div></div>';
+      }
+    } else {
+      const d = isSchoolDay(today()) ? today() : nextSchoolDay(today());
+      body += '<div class="field"><span class="lbl">Which is ' + (d === today() ? 'today' : esc(fmtMed(d))) + '?</span><div class="seg"><button class="' + (m.anchorDay === 'red' && m.anchorDate === d ? 'on' : '') + '" data-a="wkanchor" data-k="' + d + '" data-v="red">' + R + '</button><button class="' + (m.anchorDay === 'black' && m.anchorDate === d ? 'on' : '') + '" data-a="wkanchor" data-k="' + d + '" data-v="black">' + B + '</button></div><div class="help">Every school day after that alternates. No school days are skipped.</div></div>';
+    }
+    return body + '<div class="sheet-foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="saveweek">' + I.save + 'Save</button></div>';
+  }
   function sheetPeriod(m) {
     return '<div class="sheet-head"><h2>' + (m.isNew ? 'New class' : 'Edit class') + '</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
-      (isAB() ? '<div class="field"><span class="lbl">Meets on</span><div class="chips">' + chip(m.day === 'red', 'set', 'day', 'red', 'Red days') + chip(m.day === 'black', 'set', 'day', 'black', 'Black days') + chip(m.day === 'every', 'set', 'day', 'every', 'Every day') + '</div></div>' : '') +
+      (isAB() ? '<div class="field"><span class="lbl">Meets on</span><div class="chips">' + chip(m.day === 'red', 'set', 'day', 'red', dayName('red') + ' days') + chip(m.day === 'black', 'set', 'day', 'black', dayName('black') + ' days') + chip(m.day === 'every', 'set', 'day', 'every', 'Every day') + '</div></div>' : '') +
       '<div class="two"><label class="field"><span class="lbl">Period code</span><input class="inp" data-m="code" value="' + esc(m.code) + '" placeholder="' + (isAB() ? 'R1' : 'P1') + '" data-focus></label>' +
       '<label class="field"><span class="lbl">Short name</span><input class="inp" data-m="short" value="' + esc(m.short) + '" placeholder="Alg 2"></label></div>' +
       '<label class="field"><span class="lbl">Class name</span><input class="inp" data-m="name" value="' + esc(m.name) + '" placeholder="Algebra 2"></label>' +
@@ -944,7 +995,7 @@
       '<label class="field"><span class="lbl">Fixed text at the start (optional)</span><input class="inp" data-m="title" value="' + esc(m.title) + '" placeholder="Study guide"></label>' +
       '<div class="field"><span class="lbl">Boxes to fill in</span>' + rows + '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addfield">' + I.plus + 'Box</button></div>' +
       '<div class="preview"><div class="lbl">Example</div><div class="t">' + esc(ex || '—') + '</div></div>' +
-      '<div class="field"><span class="lbl">Classes (none picked = all)</span><div class="chips">' + sortedPeriods().map((p) => chip(m.classIds.includes(p.id), 'toggle', 'classIds', p.id, esc(p.code + ' ' + (p.short || p.name)))).join('') + '</div></div>' +
+      '<div class="field"><span class="lbl">Classes (none picked = all)</span><div class="chips">' + sortedPeriods().map((p) => chip(m.classIds.includes(p.id), 'toggle', 'classIds', p.id, classChip(p))).join('') + '</div></div>' +
       '<div class="two"><div class="field"><span class="lbl">Default type</span>' + dd('types', 'sheet', m.types, true) + '</div><div class="field"><span class="lbl">Default progress</span>' + dd('prog', 'sheet', m.progress, true) + '</div></div>' +
       '<div class="field"><span class="lbl">Default due</span><div class="chips">' + chip(m.due === 'next', 'set', 'due', 'next', 'Next class') + chip(m.due === 'tomorrow', 'set', 'due', 'tomorrow', 'Tomorrow') + chip(m.due === 'none', 'set', 'due', 'none', 'None') + '</div></div>' +
       '<div class="sheet-foot">' + (m.isNew ? '' : '<button class="btn danger" data-a="delpreset">' + I.trash + 'Delete</button>') + '<button class="btn primary" data-a="savepreset">' + I.save + 'Save</button></div>';
@@ -955,7 +1006,7 @@
     const m = ui.sheet;
     if (!m) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
     const prev = root.querySelector('.sheet'); const top = prev ? prev.scrollTop : 0;
-    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset }[m.kind](m);
+    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset, week: sheetWeek }[m.kind](m);
     const fade = ui.fadeSheet; ui.fadeSheet = false;
     if (prev && prev.dataset.kind === m.kind) {
       prev.innerHTML = '<div class="grabber"></div><div class="sheet-body' + (fade ? ' fade' : '') + '">' + body + '</div>';
@@ -1013,7 +1064,8 @@
       // group 2: finish / turn in
       items.push(a.progress !== 'done' ? it('c-done', 'check', 'Finish') : it('c-undone', 'undo', 'Mark not done'));
       items.push(a.turnedIn === 'yes' ? it('c-unturn', 'undo', 'Mark not turned in') : it('c-turn', 'send', 'Turn in'));
-      items.push(sep, it('c-top', 'top', 'Move to top'), it('c-edit', 'pencil', 'Edit'), sep, it('c-dup', 'plus', 'Duplicate', 'blue'), it('c-del', 'trash', 'Delete', 'danger'));
+      items.push(it('c-photo', 'camera', a.photos.length ? 'Add photo (' + a.photos.length + ')' : 'Add photo'));
+      items.push(sep, it('c-top', 'top', 'Move to top'), it('c-reorder', 'sort', 'Reorder…'), it('c-edit', 'pencil', 'Edit'), sep, it('c-dup', 'plus', 'Duplicate', 'blue'), it('c-del', 'trash', 'Delete', 'danger'));
       return { head: a.description, items };
     }
     return { items: [] };
@@ -1033,6 +1085,7 @@
     if (top + h > vh - 12) top = Math.max(12, r.top - h - 6);
     el.style.left = left + 'px'; el.style.top = top + 'px';
     updateFades(root);
+    ui.lastPaint = Date.now(); ui.menuY = window.scrollY;
   }
   function pickMenu(v) {
     const mn = ui.menu; if (!mn) return;
@@ -1068,11 +1121,64 @@
       case 'c-turn': t.turnedIn = 'yes'; if (t.progress !== 'done') t.progress = 'done'; commit(); toast('Turned in: ' + t.description, undo); break;
       case 'c-unturn': t.turnedIn = 'no'; commit(); toast('Marked not turned in', undo); break;
       case 'c-wait': t.progress = 'waiting'; commit(); toast('Waiting: ' + t.description, undo); break;
+      case 'c-photo': pickPhotos(id); break;
       case 'c-top': moveTask(id, 'top'); toast('Moved to the top'); break;
+      case 'c-reorder': ui.reorder = true; ui.flash = id; if (route() !== 'work') location.hash = '#/work'; else render(); setTimeout(() => { const r = document.querySelector('[data-row="' + id + '"]'); if (r) r.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => { ui.flash = null; }, 1500); }, 60); break;
       case 'c-edit': openSheet(Object.assign({ kind: 'edit' }, JSON.parse(JSON.stringify(t)))); break;
-      case 'c-dup': { const c = JSON.parse(JSON.stringify(t)); c.id = uid(); c.order = S.assignments.reduce((x, a) => Math.max(x, a.order), 0) + 1; c.turnedIn = c.turnedIn === 'yes' ? 'no' : c.turnedIn; c.progress = 'todo'; c.grade = ''; (c.subtasks || []).forEach((x) => { x.id = uid(); x.done = false; }); S.assignments.push(c); commit(); toast('Duplicated: ' + c.description); break; }
+      case 'c-dup': { const c = JSON.parse(JSON.stringify(t)); c.id = uid(); c.order = S.assignments.reduce((x, a) => Math.max(x, a.order), 0) + 1; c.turnedIn = c.turnedIn === 'yes' ? 'no' : c.turnedIn; c.progress = 'todo'; c.grade = ''; c.photos = []; (c.subtasks || []).forEach((x) => { x.id = uid(); x.done = false; }); S.assignments.push(c); commit(); toast('Duplicated: ' + c.description); break; }
       case 'c-del': { const idx = S.assignments.indexOf(t); S.assignments.splice(idx, 1); commit(); toast('Deleted: ' + t.description, () => { S.assignments.splice(idx, 0, t); commit(); }); break; }
     }
+  }
+
+  // ---------- Photos (proof of homework) ----------
+  const fmtStamp = (ms) => { const d = new Date(ms); return DOW[d.getDay()] + ' ' + MON[d.getMonth()] + ' ' + d.getDate() + ', ' + fmtTime(pad(d.getHours()) + ':' + pad(d.getMinutes())); };
+  function shrinkImage(file, maxSide, quality) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file); const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        let q = quality, out = c.toDataURL('image/jpeg', q);
+        while (out.length > 700000 && q > 0.35) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+        res({ data: out, w: c.width, h: c.height });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
+      img.src = url;
+    });
+  }
+  function pickPhotos(taskId) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+    inp.onchange = async () => {
+      const files = [...inp.files]; if (!files.length) return;
+      toast('Adding ' + (files.length > 1 ? files.length + ' photos' : 'photo') + '…');
+      let added = 0;
+      for (const f of files) {
+        try {
+          const big = await shrinkImage(f, 1600, 0.72), thumb = await shrinkImage(f, 160, 0.6);
+          const pid = uid().replace(/[^a-z0-9]/g, ''), key = user + '__' + pid, at = Date.now();
+          await P.store.savePhoto(key, { owner: user, data: big.data, at });
+          const t = S.assignments.find((x) => x.id === taskId); if (!t) continue;
+          t.photos.push({ id: pid, key, at, thumb: thumb.data, w: big.w, h: big.h });
+          if (ui.sheet && ui.sheet.id === taskId) ui.sheet.photos = JSON.parse(JSON.stringify(t.photos));
+          added++;
+        } catch (e) { console.warn(e); toast("Couldn't add that photo."); }
+      }
+      if (added) { commit(); if (ui.sheet && ui.sheet.id === taskId) renderSheet(); toast(added === 1 ? 'Photo added.' : added + ' photos added.'); }
+    };
+    inp.click();
+  }
+  function photoStrip(m) {
+    return '<div class="field"><span class="lbl">Photos</span><div class="photos">' + (m.photos || []).map((ph) => '<button type="button" class="ph-thumb" data-a="viewphoto" data-id="' + m.id + '" data-v="' + ph.id + '"><img src="' + ph.thumb + '" alt="Photo from ' + esc(fmtStamp(ph.at)) + '"><span>' + esc(fmtStamp(ph.at)) + '</span></button>').join('') +
+      '<button type="button" class="ph-add" data-a="addphoto" data-id="' + m.id + '">' + I.camera + '<span>Add photo</span></button></div><div class="help">Proof you did it. Each photo keeps the date and time it was added.</div></div>';
+  }
+  async function viewPhoto(taskId, pid) {
+    const t = S.assignments.find((x) => x.id === taskId); const ph = t && t.photos.find((x) => x.id === pid); if (!ph) return;
+    let v = $('#viewer'); if (!v) { v = document.createElement('div'); v.id = 'viewer'; document.body.appendChild(v); }
+    v.innerHTML = '<div class="viewer" data-a="closeviewer"><div class="viewer-top"><div><b>' + esc(t.description) + '</b><div class="small">' + esc(fmtStamp(ph.at)) + '</div></div><button class="icon-btn" data-a="closeviewer" aria-label="Close">' + I.x + '</button></div>' +
+      '<img class="viewer-img" src="' + ph.thumb + '" alt="">' +
+      '<div class="viewer-bot"><button class="btn danger" data-a="delphoto" data-id="' + taskId + '" data-v="' + pid + '">' + I.trash + 'Delete photo</button></div></div>';
+    try { const rec = await P.store.loadPhoto(ph.key); const img = v.querySelector('.viewer-img'); if (rec && img) img.src = rec.data; } catch (e) { toast("Couldn't load the full photo."); }
   }
 
   // ---------- Scroll hints ----------
@@ -1129,6 +1235,7 @@
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.a2 === 'weekday') { S.settings.schedule.week[el.dataset.w2] = el.value; commit(); }
+    if (el.dataset.a2 === 'accent') { S.settings.accent = el.value; applyTheme(); commit(); }
   });
 
   document.addEventListener('input', (e) => {
@@ -1147,7 +1254,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (ui.menu) { closeMenu(); return; } if (ui.sheet) { closeSheet(); return; } }
+    if (e.key === 'Escape') { const vw = $('#viewer'); if (vw && vw.innerHTML) { vw.innerHTML = ''; return; } if (ui.menu) { closeMenu(); return; } if (ui.sheet) { closeSheet(); return; } }
     if (e.key === 'Enter' && ui.sheet && ui.sheet.kind === 'add' && e.target.dataset && e.target.dataset.m && e.target.dataset.m.startsWith('vals.')) {
       e.preventDefault();
       const inputs = [...document.querySelectorAll('#sheet-root [data-m^="vals."]')];
@@ -1159,7 +1266,7 @@
     if (!typing && S && !ui.sheet && (e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openSheet(newAdd()); }
   });
   window.addEventListener('resize', () => closeMenu());
-  document.addEventListener('scroll', (e) => { if (!ui.menu || Date.now() - (ui.lastPaint || 0) < 250 || (e.target.closest && e.target.closest('#menu-root'))) return; closeMenu(); }, true);
+  document.addEventListener('scroll', (e) => { if (!ui.menu || Date.now() - (ui.lastPaint || 0) < 250 || (e.target.closest && e.target.closest('#menu-root'))) return; if ((e.target === document || e.target === document.documentElement) && Math.abs(window.scrollY - (ui.menuY || 0)) < 40) return; closeMenu(); }, true);
 
   document.addEventListener('click', async (e) => {
     const el = e.target.closest('[data-a]');
@@ -1325,6 +1432,39 @@
       case 'uitoggle': U()[v] = !U()[v]; applyTheme(); commit(); break;
       case 'uiset': { const [k, val] = v.split('|'); U()[k] = val; applyTheme(); commit(); break; }
       case 'skiphero': { const t = S.assignments.find((x) => x.id === id); if (t) { const prev = { progress: t.progress, order: t.order }; if (t.progress === 'doing') t.progress = 'next'; moveTask(id, 'bottom'); toast('Moved down the list', () => { t.progress = prev.progress; t.order = prev.order - 0.5; S.assignments.sort((a, b) => a.order - b.order).forEach((x, i) => (x.order = i + 1)); commit(); }); } break; }
+      case 'editweek': {
+        const sc = S.settings.schedule; let altDate = null, altDay = null;
+        if (sc.alt) { let d = today(); for (let i = 0; i < 14 && sc.week[pd(d).getDay()] !== 'alt'; i++) d = addDays(d, 1); altDate = d; altDay = baseDayType(d); }
+        const ad = isSchoolDay(today()) ? today() : nextSchoolDay(today());
+        openSheet({ kind: 'week', pattern: sc.pattern, week: Object.assign({}, sc.week), altDate, altDay, anchorDate: sc.anchor ? ad : null, anchorDay: sc.anchor ? baseDayType(ad) : null, labels: { red: dayName('red'), black: dayName('black') }, hues: { red: dayHue('red'), black: dayHue('black') } });
+        break;
+      }
+      case 'wkset': m.week[el.dataset.k] = v; renderSheet(); break;
+      case 'wkalt': m.altDate = el.dataset.k; m.altDay = v; renderSheet(); break;
+      case 'wkanchor': m.anchorDate = el.dataset.k; m.anchorDay = v; renderSheet(); break;
+      case 'saveweek': {
+        const sc = S.settings.schedule;
+        sc.pattern = m.pattern; sc.week = Object.assign({}, m.week);
+        if (m.pattern === 'weekly' && Object.values(m.week).includes('alt') && m.altDate && m.altDay) sc.alt = { date: m.altDate, day: m.altDay };
+        if (m.pattern === 'daily' && m.anchorDate && m.anchorDay) sc.anchor = { date: m.anchorDate, day: m.anchorDay };
+        S.settings.dayLabels = { red: (m.labels.red || '').trim() || 'Red', black: (m.labels.black || '').trim() || 'Black' };
+        S.settings.dayHues = Object.assign({}, m.hues);
+        commit(); closeSheet(); toast('Week saved.'); break;
+      }
+      case 'accent': S.settings.accent = v; applyTheme(); commit(); break;
+      case 'reshuffle': U().colorSeed = (U().colorSeed || 0) + 1; commit(); break;
+      case 'reorder': ui.reorder = !ui.reorder; ui.flash = null; render(); break;
+      case 'move1': { moveTask(id, v); const r = document.querySelector('[data-row="' + id + '"]'); if (r) r.scrollIntoView({ block: 'nearest' }); break; }
+      case 'addphoto': pickPhotos(id); break;
+      case 'viewphoto': viewPhoto(id, v); break;
+      case 'closeviewer': if (e.target === el || el.tagName === 'BUTTON') { const vw = $('#viewer'); if (vw) vw.innerHTML = ''; } break;
+      case 'delphoto': {
+        if (!confirm('Delete this photo? This can\'t be undone.')) return;
+        const t = S.assignments.find((x) => x.id === id); const ph = t && t.photos.find((x) => x.id === v); if (!ph) return;
+        t.photos = t.photos.filter((x) => x.id !== v); if (ui.sheet && ui.sheet.id === id) { ui.sheet.photos = JSON.parse(JSON.stringify(t.photos)); renderSheet(); }
+        try { await P.store.removePhoto(ph.key); } catch (x) {}
+        const vw = $('#viewer'); if (vw) vw.innerHTML = ''; commit(); toast('Photo deleted.'); break;
+      }
       case 'toggleturned': S.settings.showTurnedIn = !S.settings.showTurnedIn; commit(); break;
       case 'rename': renameUser(); break;
       case 'ob': obAction(v); break;
@@ -1345,7 +1485,7 @@
   const ctxTarget = (el) => { const r = el.closest('[data-row], .row[data-a="edit"], .tl-item[data-a="edit"]'); return r ? r.dataset.row || r.dataset.id : null; };
   let lp = null;
   document.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !S || ui.sheet) return;
+    if (e.pointerType === 'mouse' || !S || ui.sheet || ui.reorder) return;
     if (e.target.closest('button, a, input, select, textarea, .dd')) return;
     const id = ctxTarget(e.target); if (!id) return;
     lp = { id, x: e.clientX, y: e.clientY, t: setTimeout(() => { ui.swallowClick = true; openContext(id, lp.x, lp.y); lp = null; }, 480) };
@@ -1360,11 +1500,53 @@
   });
   document.addEventListener('click', (e) => { if (ui.swallowClick) { ui.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
-  // drag & drop priority (desktop)
-  document.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-row]'); if (!r) return; ui.dragId = r.dataset.row; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ui.dragId); } catch (x) {} });
-  document.addEventListener('dragover', (e) => { const r = e.target.closest('[data-row]'); if (!r || !ui.dragId) return; e.preventDefault(); document.querySelectorAll('.dragover').forEach((x) => x.classList.remove('dragover')); r.classList.add('dragover'); });
-  document.addEventListener('drop', (e) => { const r = e.target.closest('[data-row]'); if (!r || !ui.dragId) return; e.preventDefault(); const d = ui.dragId; ui.dragId = null; dropTask(d, r.dataset.row); });
-  document.addEventListener('dragend', () => { ui.dragId = null; document.querySelectorAll('.dragover').forEach((x) => x.classList.remove('dragover')); });
+  // reorder mode: drag by the handle; other rows slide out of the way
+  let drag = null;
+  document.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('[data-drag]'); if (!h || !ui.reorder) return;
+    e.preventDefault();
+    const row = h.closest('[data-row]'); const list = [...row.parentElement.querySelectorAll('[data-row]')];
+    const rects = list.map((r) => r.getBoundingClientRect()); const idx = list.indexOf(row);
+    const gap = list.length > 1 ? Math.max(0, rects[1].top - rects[0].bottom) : 0;
+    drag = { id: row.dataset.row, row, list, rects, idx, to: idx, startY: e.clientY, startScroll: window.scrollY, shift: rects[idx].height + gap, pid: e.pointerId, lastY: e.clientY };
+    row.classList.add('dragging'); row.parentElement.classList.add('is-dragging');
+    try { h.setPointerCapture(e.pointerId); } catch (x) {}
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
+    drag.timer = setInterval(() => { if (!drag) return; const y = drag.lastY, vh = window.innerHeight; const edge = 90; if (y < edge) window.scrollBy(0, -12); else if (y > vh - edge - 70) window.scrollBy(0, 12); moveDrag(); }, 16);
+  });
+  function moveDrag() {
+    if (!drag) return;
+    const dy = drag.lastY - drag.startY + (window.scrollY - drag.startScroll);
+    drag.row.style.transform = 'translateY(' + dy + 'px) scale(1.02)';
+    const r0 = drag.rects[drag.idx]; const center = r0.top + r0.height / 2 + dy;
+    let to = drag.idx;
+    drag.rects.forEach((r, i) => { const mid = r.top + r.height / 2; if (i < drag.idx && center < mid) to = Math.min(to, i); if (i > drag.idx && center > mid) to = Math.max(to, i); });
+    drag.to = to;
+    drag.list.forEach((r, i) => {
+      if (i === drag.idx) return;
+      let sh = 0;
+      if (drag.idx < to && i > drag.idx && i <= to) sh = -drag.shift;
+      if (drag.idx > to && i < drag.idx && i >= to) sh = drag.shift;
+      r.style.transform = sh ? 'translateY(' + sh + 'px)' : '';
+    });
+  }
+  document.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.pid) return; e.preventDefault(); drag.lastY = e.clientY; moveDrag(); }, { passive: false });
+  function endDrag() {
+    if (!drag) return;
+    const d = drag; drag = null; clearInterval(d.timer);
+    d.list.forEach((r) => { r.style.transform = ''; });
+    d.row.classList.remove('dragging'); d.row.parentElement.classList.remove('is-dragging');
+    if (d.to === d.idx) return;
+    const targetId = d.list[d.to].dataset.row;
+    const full = S.assignments.slice().sort(byOrder);
+    const a = full.splice(full.findIndex((x) => x.id === d.id), 1)[0];
+    let ti = full.findIndex((x) => x.id === targetId);
+    if (d.to > d.idx) ti += 1;
+    full.splice(ti, 0, a); full.forEach((x, k) => (x.order = k + 1));
+    commit();
+  }
+  document.addEventListener('pointerup', endDrag); document.addEventListener('pointercancel', endDrag);
+
 
   // ---------- Export / import ----------
   function download(name, text, type) {
@@ -1394,7 +1576,7 @@
   }
 
   // ---------- Boot ----------
-  window.addEventListener('hashchange', () => { closeMenu(); render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { if (route() !== 'work') ui.reorder = false; closeMenu(); render(); window.scrollTo(0, 0); });
   if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
   async function boot() {
     applyTheme();

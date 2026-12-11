@@ -24,6 +24,9 @@
     async load(name) { return readLocal(name); },
     async save(name, rec) { writeLocal(name, rec); },
     async remove(name) { try { localStorage.removeItem(LS + 'user:' + name); } catch (e) {} },
+    async savePhoto(key, rec) { localStorage.setItem(LS + 'photo:' + key, JSON.stringify(rec)); },
+    async loadPhoto(key) { try { return JSON.parse(localStorage.getItem(LS + 'photo:' + key)); } catch (e) { return null; } },
+    async removePhoto(key) { localStorage.removeItem(LS + 'photo:' + key); },
     subscribe() { return () => {}; }
   };
 
@@ -60,6 +63,9 @@
       await this.doc(name).set({ pinHash: rec.pinHash || null, data: JSON.stringify(rec.data), updatedAt: rec.updatedAt || Date.now() });
     },
     async remove(name) { try { localStorage.removeItem(LS + 'user:' + name); } catch (e) {} await this.doc(name).delete(); },
+    async savePhoto(key, rec) { await this.db.collection('photos').doc(key).set(rec); },
+    async loadPhoto(key) { const snap = await this.db.collection('photos').doc(key).get(); return snap.exists ? snap.data() : null; },
+    async removePhoto(key) { await this.db.collection('photos').doc(key).delete(); },
     subscribe(name, cb) {
       return this.doc(name).onSnapshot((snap) => {
         if (!snap.exists || snap.metadata.hasPendingWrites) return;
