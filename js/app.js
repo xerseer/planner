@@ -594,7 +594,7 @@
     }
     schedule += '<div class="help">Add <b>No school</b> and <b>Half day</b> events on the <a href="#/events">Events</a> page.</div>';
     return '<header class="head"><h1>Settings</h1></header>' +
-      '<section class="card">' + cardHead('sparkle', 'Look') + '<div class="field"><span class="lbl">Light or dark</span><div class="seg">' + segBtn(mode === 'light', 'setmode', 'light', I.sun + 'Light') + segBtn(mode === 'dark', 'setmode', 'dark', I.moon + 'Dark') + '</div><div class="help">Also the round button in the bottom-left corner.</div></div>' +
+      '<section class="card">' + cardHead('sparkle', 'Look') + '<div class="field"><span class="lbl">Light or dark</span><div class="seg">' + segBtn(mode === 'light', 'setmode', 'light', I.sun + 'Light') + segBtn(mode === 'dark', 'setmode', 'dark', I.moon + 'Dark') + '</div></div>' +
       '<div class="field"><span class="lbl">Theme</span><div class="theme-grid">' + themes + '</div></div></section>' +
       '<section class="card">' + cardHead('cal', 'Schedule') + schedule + '</section>' +
       '<section class="card">' + cardHead('user', 'Account') + '<div>Signed in as <b>' + esc(user) + '</b> · ' + (P.store.mode === 'firebase' ? 'synced across your devices' : 'saved on this device only') + '</div>' +
