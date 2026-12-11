@@ -1052,13 +1052,15 @@
       '<div class="fchips">' + active.map((k) => fchip(k, esc(filterLabel(k, w[k])))).join('') +
       '<button type="button" class="chip addf" data-a="menu" data-kind="filteradd" data-target="filter">' + I.filter + (active.length ? 'Add' : 'Filter') + '</button>' +
       '<button type="button" class="chip" data-a="menu" data-kind="fval-sort" data-target="filter">' + I.sort + SORTS.find((x) => x.k === (w.sort || 'priority')).n + '</button></div></div>';
-    const viewChips = '<div class="views chips scroll">' + views.map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
-      '<button class="chip" data-a="saveview" style="border-style:dashed">' + I.bookmark + 'Save view</button></div>';
-    const head = '<div class="tr th"><div></div><div>#</div><div>Progress</div><div>Class</div><div>Task</div><div class="c-types">Type</div><div class="c-turn">Turned in</div><div>Due</div></div>';
+    const allV = views.find((v) => v.id === 'all');
+    const viewChips = '<div class="views-wrap">' + (allV ? '<button class="chip pin-all ' + (ui.workView === 'all' ? 'on' : '') + '" data-a="view" data-v="all">' + esc(allV.name) + '</button>' : '') + '<div class="views chips scroll">' + views.filter((v) => v.id !== 'all').map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
+      '<button class="chip" data-a="saveview" style="border-style:dashed">' + I.bookmark + 'Save view</button></div></div>';
+    const head = '<div class="tr th"><div></div><div>#</div><div>Class</div><div>Progress</div><div>Task</div><div class="c-types">Type</div><div class="c-turn">Turned in</div><div>Due</div></div>';
     const rows = list.map((a) => '<div class="tr ' + (a.progress === 'tracking' ? 'dim' : '') + '" data-row="' + a.id + '"' + '' + '>' +
       '<div class="c-handle handle">' + (drag ? I.grip : '') + '</div><div class="c-num muted small">' + a.order + '</div>' +
-      '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
       '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + (U().classLabel === 'name' ? '' : '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span>') + '</div>' +
+      '<span class="c-sep" aria-hidden="true"></span>' +
+      '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
       '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([U().showAgo ? agoLabel(a.assigned) : '', a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : '', a.photos.length ? a.photos.length + (a.photos.length === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' · ')) + '</div>' + (lastNote(a) ? '<div class="row-note">' + I.pencil + esc(lastNote(a).text) + '</div>' : '') + '</div>' +
       (a.subtasks.length ? '<button type="button" class="steps-toggle ' + (ui.openSteps[a.id] ? 'open' : '') + '" data-a="togglesteps" data-id="' + a.id + '">' + I.list + stepCount(a) + '<span class="caret">' + I.caret + '</span></button>' + (ui.openSteps[a.id] ? stepsList(a) : '') : '') + '</div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +

@@ -720,3 +720,14 @@ body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
 .note-t { font-size: 14px; white-space: pre-wrap; }
 .note-m { font-size: 12px; color: var(--muted); margin-top: 2px; }
 [data-hold] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* class first, divider before statuses; pinned All */
+.c-sep { display: none; }
+@media (max-width: 760px) {
+  .tr .c-class { order: 0; }
+  .tr .c-sep { display: block; width: 1px; height: 20px; background: var(--border2); flex: none; order: 0; }
+  .tr .c-prog, .tr .c-turn { order: 0; }
+  .tr .c-due { order: 1; }
+}
+.views-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.views-wrap .views { flex: 1; min-width: 0; }
+.views-wrap .pin-all { flex: none; position: relative; z-index: 1; box-shadow: 6px 0 10px -6px var(--shadow); }
