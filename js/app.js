@@ -192,7 +192,7 @@
     });
     s.presets.forEach((p) => { p.types = mt(p.types); p.progress = OLD_PROG[p.progress] || p.progress || 'todo'; p.classIds = p.classIds || []; p.fields = p.fields || []; });
     s.periods.forEach((p, i) => { if (!p.day) p.day = 'every'; if (!p.color) p.color = CLASS_HUES[i % CLASS_HUES.length]; });
-    s.settings.ui = Object.assign({ contrast: 'normal', textSize: 'm', density: 'roomy', classLabel: 'code', showAgo: true, showTypes: true, showHero: true, focusDash: false, reduceMotion: false }, s.settings.ui || {});
+    s.settings.ui = Object.assign({ contrast: 'normal', textSize: 'm', density: 'roomy', classLabel: 'code', showAgo: true, showTypes: true, showHero: true, focusDash: false, reduceMotion: false, celebrate: true }, s.settings.ui || {});
     s.views.forEach((v) => { const f = v.f || {}; if (f.prog && OLD_PROG[f.prog]) f.prog = OLD_PROG[f.prog]; if (f.prog === 'notignored') f.prog = 'nottracking'; if (f.turned && OLD_TURN[f.turned]) f.turned = OLD_TURN[f.turned]; if (f.type && OLD_TYPE[f.type]) f.type = OLD_TYPE[f.type]; });
     s.settings.reminders = Object.assign({ night: false, nightAt: '19:00', atTime: false }, s.settings.reminders || {});
     s.v = 2;
@@ -350,8 +350,15 @@
   }
 
   // ---------- Save / sync ----------
+  function stateMap() { const mp = {}; (S ? S.assignments : []).forEach((a) => (mp[a.id] = a.progress + '|' + a.turnedIn)); return mp; }
   function commit(opts) {
     spawnRepeats();
+    try {
+      const prev = ui.lastStates || {}; let done = 0, turned = 0;
+      S.assignments.forEach((a) => { const o = prev[a.id]; if (!o) return; const [op, ot] = o.split('|'); if (a.turnedIn === 'yes' && ot !== 'yes') turned++; else if (a.progress === 'done' && op !== 'done') done++; });
+      ui.lastStates = stateMap();
+      if (turned) celebrate('turnin'); else if (done) celebrate('done');
+    } catch (e) {}
     S.updatedAt = Date.now();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 350);
@@ -888,6 +895,45 @@
       '<div class="sheet-foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="savenote">' + I.save + 'Save note</button></div>';
   }
 
+
+  // ---------- Celebrations ----------
+  function celebrate(kind) {
+    const u = U();
+    if (u.celebrate === false || u.reduceMotion || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    const x = ui.tapX || innerWidth / 2, y = ui.tapY || innerHeight / 2;
+    if (kind === 'done') confetti(x, y, 90);
+    else { paperPlane(x, y); confetti(x, y, 40); }
+  }
+  function confetti(x0, y0, count) {
+    const cv = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1);
+    cv.className = 'fx-canvas'; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    document.body.appendChild(cv);
+    const cx = cv.getContext('2d'); cx.scale(dpr, dpr);
+    const cs = getComputedStyle(document.documentElement);
+    const cols = [cs.getPropertyValue('--accent').trim() || '#7aa2f7', '#ff6b6b', '#ffd93d', '#6bcB77', '#4d96ff', '#c77dff', '#ff9f43'];
+    const ps = Array.from({ length: count }, () => { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, v = 6 + Math.random() * 8;
+      return { x: x0, y: y0, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: 5 + Math.random() * 5, h: 7 + Math.random() * 7, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, c: cols[(Math.random() * cols.length) | 0], round: Math.random() < 0.25 }; });
+    const t0 = performance.now();
+    (function frame(t) {
+      const el = t - t0; cx.clearRect(0, 0, innerWidth, innerHeight);
+      ps.forEach((q) => { q.vy += 0.28; q.vx *= 0.985; q.vy *= 0.985; q.x += q.vx; q.y += q.vy; q.r += q.vr;
+        cx.save(); cx.globalAlpha = Math.max(0, 1 - Math.max(0, el - 1200) / 600); cx.translate(q.x, q.y); cx.rotate(q.r); cx.fillStyle = q.c;
+        if (q.round) { cx.beginPath(); cx.arc(0, 0, q.w / 2, 0, 7); cx.fill(); } else cx.fillRect(-q.w / 2, -q.h / 2 * Math.abs(Math.cos(q.r * 2)), q.w, q.h * Math.abs(Math.cos(q.r * 2)) + 1);
+        cx.restore(); });
+      if (el < 1800) requestAnimationFrame(frame); else cv.remove();
+    })(t0);
+  }
+  function paperPlane(x0, y0) {
+    const wrap = document.createElement('div'); wrap.className = 'fx-plane-wrap';
+    const tx = innerWidth + 80 - x0, ty = -y0 - 80;
+    const path = 'M ' + x0 + ' ' + y0 + ' C ' + (x0 + tx * 0.2) + ' ' + (y0 + 60) + ', ' + (x0 + tx * 0.55) + ' ' + (y0 + ty * 0.25) + ', ' + (x0 + tx) + ' ' + (y0 + ty);
+    wrap.innerHTML = '<svg class="fx-trail" width="100%" height="100%"><path d="' + path + '" pathLength="1"/></svg>' +
+      '<div class="fx-plane" style="offset-path: path(\'' + path + '\')"><svg width="34" height="34" viewBox="0 0 24 24"><path d="M2 11.5 21.5 3l-6.5 18-4-7.5z" fill="var(--accent)"/><path d="M11 13.5 21.5 3" stroke="var(--on-accent, #fff)" stroke-width="1.2" fill="none"/><path d="M11 13.5v5l2.6-2.8" fill="color-mix(in srgb, var(--accent) 70%, #000)"/></svg></div>' +
+      '<div class="fx-stamp" style="left:' + Math.min(Math.max(x0, 90), innerWidth - 90) + 'px;top:' + Math.max(y0 - 50, 60) + 'px">' + I.send + 'Turned in!</div>';
+    document.body.appendChild(wrap);
+    setTimeout(() => wrap.remove(), 1700);
+  }
+
   // ---------- Layout ----------
   const MAIN_ROUTES = [['dashboard', 'Dashboard', 'home'], ['calendar', 'Calendar', 'month'], ['timeline', 'Timeline', 'timeline'], ['work', 'All work', 'list'], ['classes', 'Classes', 'book'], ['settings', 'Settings', 'gear']];
   function sideClasses() {
@@ -1150,7 +1196,7 @@
       '<div class="field"><span class="lbl">Spacing</span><div class="seg">' + segBtn(U().density !== 'compact', 'uiset', 'density|roomy', 'Roomy') + segBtn(U().density === 'compact', 'uiset', 'density|compact', 'Compact') + '</div></div>' +
       '<div class="field"><span class="lbl">Class colors</span><div class="seg">' + segBtn((U().classColor || 'custom') === 'custom', 'uiset', 'classColor|custom', 'My colors') + segBtn(U().classColor === 'day', 'uiset', 'classColor|day', 'Day color') + segBtn(U().classColor === 'random', 'uiset', 'classColor|random', 'Random') + '</div>' + (U().classColor === 'random' ? '<button class="linkish" style="align-self:flex-start" data-a="reshuffle">Shuffle colors</button>' : '') + '</div>' +
       '<div class="field"><span class="lbl">Show classes as</span><div class="seg">' + segBtn(U().classLabel !== 'name', 'uiset', 'classLabel|code', 'Period tag (R2)') + segBtn(U().classLabel === 'name', 'uiset', 'classLabel|name', 'Colored name') + '</div><div class="help">Change a class color in Classes, then Edit.</div></div>' +
-      '<div class="toggles">' + uiSwitch('showHero', '"Do this next" card on Home') + uiSwitch('focusDash', 'Focus mode: Home shows only the essentials') + '<button type="button" class="switch-row" data-a="uidetails" role="switch" aria-checked="' + (U().showAgo !== false) + '"><span class="switch ' + (U().showAgo !== false ? 'on' : '') + '"><span></span></span>Show extra details (types, "assigned … ago")</button>' + uiSwitch('reduceMotion', 'Reduce motion') + '</div></section>' +
+      '<div class="toggles">' + uiSwitch('showHero', '"Do this next" card on Home') + uiSwitch('focusDash', 'Focus mode: Home shows only the essentials') + '<button type="button" class="switch-row" data-a="uidetails" role="switch" aria-checked="' + (U().showAgo !== false) + '"><span class="switch ' + (U().showAgo !== false ? 'on' : '') + '"><span></span></span>Show extra details (types, "assigned … ago")</button>' + uiSwitch('celebrate', 'Confetti and turn-in animation') + uiSwitch('reduceMotion', 'Reduce motion') + '</div></section>' +
       '<section class="card">' + cardHead('cal', 'Schedule') + schedule + '</section>' + remCard() +
       '<section class="card">' + cardHead('user', 'Account') + '<div>Signed in as <b>' + esc(user) + '</b> · ' + (P.store.mode === 'firebase' ? 'synced across your devices' : 'saved on this device only') + '</div>' +
       '<div class="muted small">' + (pinHash ? 'This account has a PIN.' : 'No PIN. Anyone who types this username can open it.') + '</div>' +
@@ -1191,14 +1237,14 @@
     startSession(name, rec.pinHash, rec.data);
   }
   function startSession(name, ph, data, opts) {
-    user = name; pinHash = ph; S = migrate(data); ui.loginMsg = ''; ui.pendingNew = null;
+    user = name; pinHash = ph; S = migrate(data); ui.lastStates = stateMap(); ui.loginMsg = ''; ui.pendingNew = null;
     if (!S.settings.mode) S.settings.mode = localStorage.getItem('planner:mode') || null;
     if (!(opts && opts.temp)) { ui.returnTo = null; ui.viewOnly = false; P.session.set({ name, pinHash: ph, lastName: name }); }
     loadRoles().then(() => { if (route() === 'more' || route() === 'admin') render(true); });
     if (unsub) unsub();
     unsub = P.store.subscribe(name, (rec) => {
       if (rec.data && rec.data.deletedAt) { if (unsub) unsub(); S = null; user = null; pinHash = null; P.session.set({}); ui.loginMsg = 'This account was deleted by an admin.'; location.hash = ''; render(); return; }
-      if (rec.updatedAt > (S.updatedAt || 0)) { S = migrate(rec.data); pinHash = rec.pinHash; applyTheme(); render(true); if (ui.sheet) renderSheet(); }
+      if (rec.updatedAt > (S.updatedAt || 0)) { S = migrate(rec.data); ui.lastStates = stateMap(); pinHash = rec.pinHash; applyTheme(); render(true); if (ui.sheet) renderSheet(); }
     });
     applyTheme();
     if (spawnRepeats()) commit({ noRender: true });
@@ -1303,7 +1349,7 @@
       await P.store.save(name, { pinHash, data: S, updatedAt: S.updatedAt });
       if (unsub) unsub();
       user = name; P.session.set({ name, pinHash, lastName: name });
-      unsub = P.store.subscribe(name, (rec) => { if (rec.updatedAt > (S.updatedAt || 0)) { S = migrate(rec.data); pinHash = rec.pinHash; applyTheme(); render(true); } });
+      unsub = P.store.subscribe(name, (rec) => { if (rec.updatedAt > (S.updatedAt || 0)) { S = migrate(rec.data); ui.lastStates = stateMap(); pinHash = rec.pinHash; applyTheme(); render(true); } });
       try { await P.store.remove(old); } catch (e) { console.warn('Could not remove the old username', e); }
       try { await loadRoles(); if (ui.roles[old]) { const r = ui.roles[old]; await saveRole(name, r); await saveRole(old, { rank: 0, inv: false, over: false }); } } catch (e) {}
       render(); toast('Username changed to ' + name + '. Use it to log in on your other devices.');
@@ -2077,6 +2123,9 @@
     e.preventDefault(); openContext(id, e.clientX, e.clientY);
   });
   document.addEventListener('click', (e) => { if (ui.swallowClick) { ui.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  const unswallow = () => { if (ui.swallowClick && !ui.swallowTimer) ui.swallowTimer = setTimeout(() => { ui.swallowClick = false; ui.swallowTimer = null; }, 350); };
+  document.addEventListener('pointerup', unswallow, true); document.addEventListener('pointercancel', unswallow, true); document.addEventListener('touchend', unswallow, true);
+  document.addEventListener('pointerdown', (e) => { ui.tapX = e.clientX; ui.tapY = e.clientY; }, true);
 
   // reorder mode: drag by the handle; other rows slide out of the way
   let drag = null;
