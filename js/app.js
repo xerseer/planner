@@ -842,7 +842,8 @@
     return chip(m.due === 'next', 'set', 'due', 'next', 'Next class' + (nd ? ' · ' + esc(fmtShort(nd)) : '')) +
       chip(m.due === 'tomorrow', 'set', 'due', 'tomorrow', 'Tomorrow') + chip(m.due === 'pick', 'set', 'due', 'pick', 'Pick date') + chip(m.due === 'none', 'set', 'due', 'none', 'None');
   }
-  const ddRow = (m) => '<div class="field"><span class="lbl">Status</span><div class="tagrow">' + dd('prog', 'sheet', m.progress) + dd('turn', 'sheet', m.turnedIn) + dd('types', 'sheet', m.types) + '</div></div>';
+  const ddRow = (m) => '<div class="field"><span class="lbl">Status</span><div class="tagrow">' + dd('prog', 'sheet', m.progress) + dd('turn', 'sheet', m.turnedIn) + '</div></div>' +
+    '<div class="field"><span class="lbl">Type</span><button type="button" class="tagrow typerow" data-a="menu" data-kind="types" data-target="sheet">' + (m.types.length ? m.types.map((k) => { const t = typeOf(k); return '<span class="pill h-' + t.h + '">' + esc(t.n) + '</span>'; }).join('') : '<span class="ph">Pick types</span>') + '<span class="caret">' + I.caret + '</span></button></div>';
   const timeChip = (m) => (m.dueTime || m.showTime) ? '' : chip(false, 'showtime', 'dueTime', '1', I.clock + 'Add time');
   const timeInput = (m) => (m.dueTime || m.showTime) ? '<span class="timebox"><input type="time" class="inp" data-m="dueTime" value="' + esc(m.dueTime || '') + '" aria-label="Due time"><button type="button" class="icon-btn sm" data-a="cleartime" aria-label="Remove time">' + I.x + '</button></span>' : '';
 
@@ -964,6 +965,8 @@
     root.querySelector('.sheet').scrollTop = top;
     document.body.style.overflow = 'hidden';
     if (m.kind === 'add') addPreview(m);
+    ui.lastPaint = Date.now();
+    requestAnimationFrame(() => updateFades(root));
     root.querySelectorAll('.chips.scroll .chip.on').forEach((c) => { const box = c.parentElement; const x = c.offsetLeft - box.offsetLeft; if (x + c.offsetWidth > box.clientWidth) box.scrollLeft = x - 12; });
   }
 
@@ -1029,6 +1032,7 @@
     let top = r.bottom + 6;
     if (top + h > vh - 12) top = Math.max(12, r.top - h - 6);
     el.style.left = left + 'px'; el.style.top = top + 'px';
+    updateFades(root);
   }
   function pickMenu(v) {
     const mn = ui.menu; if (!mn) return;
@@ -1071,6 +1075,22 @@
     }
   }
 
+  // ---------- Scroll hints ----------
+  function updateFades(root) {
+    (root || document).querySelectorAll('.chips.scroll, .fchips, .views').forEach((el) => {
+      const can = el.scrollWidth > el.clientWidth + 2;
+      el.classList.toggle('fade-l', can && el.scrollLeft > 4);
+      el.classList.toggle('fade-r', can && el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    });
+    document.querySelectorAll('.sheet, #menu-root .menu').forEach((el) => {
+      const can = el.scrollHeight > el.clientHeight + 2;
+      el.classList.toggle('more-above', can && el.scrollTop > 8);
+      el.classList.toggle('more-below', can && el.scrollTop + el.clientHeight < el.scrollHeight - 8);
+    });
+  }
+  document.addEventListener('scroll', (e) => { const t = e.target; if (t && t.classList && (t.matches('.chips.scroll, .fchips, .views, .sheet, .menu'))) updateFades(t.parentElement || document); }, true);
+  window.addEventListener('resize', () => updateFades());
+
   // ---------- Main render ----------
   function route() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard'; }
   function render(keepSheet) {
@@ -1083,6 +1103,8 @@
     const caret = focusW === 'q' ? document.activeElement.selectionStart : null;
     app.innerHTML = shell(page());
     ensureToggle();
+    ui.lastPaint = Date.now();
+    requestAnimationFrame(() => updateFades());
     if (focusW) { const el = $('[data-w="' + focusW + '"]'); if (el) { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); } }
     if (!keepSheet && ui.sheet && ui.sheet.kind === 'edit' && !S.assignments.find((a) => a.id === ui.sheet.id)) closeSheet();
   }
@@ -1137,7 +1159,7 @@
     if (!typing && S && !ui.sheet && (e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openSheet(newAdd()); }
   });
   window.addEventListener('resize', () => closeMenu());
-  document.addEventListener('scroll', () => { if (ui.menu) closeMenu(); }, true);
+  document.addEventListener('scroll', (e) => { if (!ui.menu || Date.now() - (ui.lastPaint || 0) < 250 || (e.target.closest && e.target.closest('#menu-root'))) return; closeMenu(); }, true);
 
   document.addEventListener('click', async (e) => {
     const el = e.target.closest('[data-a]');
