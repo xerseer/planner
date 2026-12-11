@@ -353,9 +353,11 @@
     return '<button type="button" class="dd" data-a="menu" data-kind="' + kind + '" data-target="' + target + '" aria-label="Change ' + (kind === 'prog' ? 'progress' : kind === 'turn' ? 'turned in' : 'type') + '">' + inner + '<span class="caret">' + I.caret + '</span></button>';
   }
   function taskRow(a, right) {
-    const subs = [className(a.classId)]; if (a.assigned) subs.push(agoLabel(a.assigned)); if (a.grade) subs.push('grade ' + a.grade);
+    const subs = [period(a.classId) ? period(a.classId).short || period(a.classId).name : 'No class'];
+    if (a.progress !== 'todo') subs.push(progOf(a.progress).n);
+    if (a.grade) subs.push('grade ' + a.grade);
     return '<div class="row clickable" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) +
-      '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:3px">' + esc(subs.join(' · ')) + ' ' + dd('prog', 'task:' + a.id, a.progress) + '</div></div>' +
+      '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(subs.join(' · ')) + '</div></div>' +
       (right != null ? right : '<div class="due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div>') + '</div>';
   }
   const cardHead = (icon, title, link) => '<h2><span class="h2l">' + I[icon] + title + '</span>' + (link || '') + '</h2>';
@@ -423,13 +425,12 @@
 
     return '<header class="head"><div><div class="muted">' + esc(fmtLong(t)) + '</div><h1>' + title + ' ' + badges + '</h1>' + swap + '</div>' +
       '<div class="actions"><button class="btn" data-a="addevent">' + I.cal + 'Event</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' + banner +
-      '<div class="stats">' + stat('Late', late.length, 'late', late.length, 'alert') + stat('Due in 7 days', soon.length, 'active', 0, 'clock') + stat('Up next', queue.length, 'active', 0, 'list') + stat('Ready to turn in', ready.length, 'turnin', ready.length, 'send') + '</div>' +
+      '<div class="stats">' + stat('Late', late.length, 'late', late.length, 'alert') + stat('Due this week', soon.length, 'active', 0, 'clock') + stat('To turn in', ready.length, 'turnin', ready.length, 'send') + '</div>' +
       '<div class="grid3">' +
       '<section class="card">' + cardHead('clock', 'Due soon', '<a href="#/timeline">Timeline</a>') + (soonRows.join('') || '<div class="empty">Nothing due in the next week.</div>') + '</section>' +
       '<section class="card">' + cardHead('list', 'Next up', '<a href="#/work" data-a="view" data-v="active">All</a>') + (nextRows.join('') || '<div class="empty">Nothing lined up. Set a task to <b>Up next</b> and it shows here.</div>') + '</section>' +
       '<section class="card">' + cardHead('cal', 'Upcoming events', '<a href="#/events">All</a>') + (evRows.join('') || '<div class="empty">No events yet. Add tests, quizzes, half days and days off.</div>') + '</section>' +
       (ready.length ? '<section class="card">' + cardHead('send', 'Ready to turn in') + readyRows.join('') + '</section>' : '') +
-      (waiting.length ? '<section class="card">' + cardHead('inbox', 'Waiting on something', '<a href="#/work" data-a="view" data-v="waiting">All</a>') + '<div class="help" style="margin-top:-4px">Book, packet, or seeing the teacher.</div>' + waitRows.join('') + '</section>' : '') +
       '</div>';
   }
 
@@ -468,7 +469,7 @@
     const tbd = S.events.filter((e) => !e.date);
     html += '<div class="tl-day"><div class="tl-date"><span class="dn">No date</span></div><div class="tl-items">' + tbd.map(evItem).join('') +
       '<a class="tl-item" href="#/work" data-a="nodate" style="text-decoration:none;color:inherit"><span class="ico">' + I.list + '</span><div class="row-main"><div class="row-title">' + nodate + ' open tasks without a due date</div></div></a></div></div>';
-    return '<header class="head"><div><h1>Timeline</h1><div class="muted small">What\'s due each day, with Red/Black days, half days and events.</div>' + switchHtml(showDone(), 'Show turned in') + '</div>' +
+    return '<header class="head"><div><h1>Timeline</h1>' + switchHtml(showDone(), 'Show turned in') + '</div>' +
       '<div class="actions"><button class="btn" data-a="addevent">' + I.cal + 'Event</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
       '<section class="card"><div class="tl">' + html + '</div>' + (ui.tlDays < 120 ? '<button class="btn sm" style="align-self:center;margin-top:8px" data-a="tlmore">' + I.chevDown + 'Show 4 more weeks</button>' : '') + '</section>';
   }
@@ -512,7 +513,7 @@
       sel('due', 'Due', [['', 'Any due date'], ['late', 'Late'], ['week', 'Next 7 days'], ['14', 'Next 14 days'], ['has', 'Has a due date'], ['none', 'No due date']]) +
       sel('event', 'Event', [['', 'Any event']].concat(S.events.map((e) => [e.id, e.title]))) +
       sel('sort', 'Sort', [['priority', 'Sort: priority'], ['due', 'Sort: due date'], ['class', 'Sort: class']]) + '</div>';
-    const viewChips = '<div class="views">' + views.map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
+    const viewChips = '<div class="views chips scroll">' + views.map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
       '<button class="chip" data-a="saveview" style="border-style:dashed">' + I.bookmark + 'Save view</button></div>';
     const head = '<div class="tr th"><div></div><div>#</div><div>Progress</div><div>Class</div><div>Task</div><div class="c-types">Type</div><div class="c-turn">Turned in</div><div>Due</div></div>';
     const rows = list.map((a) => '<div class="tr ' + (a.progress === 'tracking' ? 'dim' : '') + '" data-row="' + a.id + '"' + (drag ? ' draggable="true"' : '') + '>' +
@@ -521,12 +522,12 @@
       '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span></div>' +
       '<div class="c-desc clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([agoLabel(a.assigned), a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
-      '<div class="c-turn" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + dd('turn', 'task:' + a.id, a.turnedIn) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
+      '<div class="c-turn ' + ((a.progress === 'done' && a.turnedIn === 'no') || a.turnedIn === 'yes' ? 'show' : '') + '" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + (a.turnedIn === 'na' && a.progress !== 'done' ? '<span class="muted small" style="padding-left:4px">—</span>' : dd('turn', 'task:' + a.id, a.turnedIn)) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
       '<div class="c-due due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div></div>').join('');
     const hidden = showDone() ? 0 : S.assignments.filter((a) => a.turnedIn === 'yes').length;
-    return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' shown' + (hidden ? ' · ' + hidden + ' turned in hidden' : '') + (drag ? ' · drag rows to change priority' : '') + ' · tap a colored tag to change it</div>' + switchHtml(showDone(), 'Show turned in') + '</div>' +
+    return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' shown' + (hidden ? ' · ' + hidden + ' turned in hidden' : '') + '<span class="desk-only">' + (drag ? ' · drag rows to reorder' : '') + '</span></div></div>' +
       '<div class="actions"><button class="btn" data-a="exportcsv">' + I.dl + 'Export CSV</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
-      viewChips + filters + '<div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
+      viewChips + '<div class="toolbar">' + filters + switchHtml(showDone(), 'Show turned in') + '</div><div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
   }
 
   function pageEvents() {
@@ -547,7 +548,7 @@
     const grp = (title, ps, empty) => '<section class="card list-card">' + cardHead('book', title) + (ps.map(row).join('') || '<div class="empty">' + empty + '</div>') + '</section>';
     const sched = isAB() ? 'Red/Black days' : 'same classes every day';
     const body = isAB()
-      ? '<div class="two" style="gap:16px;align-items:start">' + grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), 'No Red day classes yet.') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), 'No Black day classes yet.') + '</div>' + (S.periods.some((p) => p.day === 'every') ? grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), '') : '')
+      ? '<div class="two stack-phone" style="gap:16px;align-items:start">' + grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), 'No Red day classes yet.') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), 'No Black day classes yet.') + '</div>' + (S.periods.some((p) => p.day === 'every') ? grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), '') : '')
       : grp('Periods', sortedPeriods(), 'No periods yet. Add Period 1, Period 2, and so on.');
     return '<header class="head"><div><h1>Classes &amp; periods</h1><div class="muted small">Schedule: ' + sched + ' · <a href="#/settings">change</a></div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addperiod">' + I.plus + 'Class</button></div></header>' + body;
   }
@@ -574,7 +575,7 @@
     let schedule = '<div class="field"><span class="lbl">Schedule type</span><div class="seg">' + segBtn(isAB(), 'schedmode', 'ab', 'Red / Black days') + segBtn(!isAB(), 'schedmode', 'standard', 'Same classes every day') + '</div>' +
       '<div class="help">' + (isAB() ? 'Classes meet on Red days or Black days.' : 'A regular schedule (for example 7 periods every day).') + '</div></div>';
     if (isAB()) {
-      const opt = (w) => '<label>' + DOW[w] + '<select data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+      const opt = (w) => '<label>' + DOW[w] + '<select class="wd wd-' + sc.week[w] + '" data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
       schedule += '<div class="field"><span class="lbl">How Red and Black days work</span><div class="seg">' + segBtn(sc.pattern === 'weekly', 'pattern', 'weekly', 'Same pattern every week') + segBtn(sc.pattern === 'daily', 'pattern', 'daily', 'Switches every school day') + '</div></div>';
       if (sc.pattern === 'weekly') {
         schedule += '<div class="week-grid">' + [1, 2, 3, 4, 5].map(opt).join('') + '</div><div class="help">"Switches" means that weekday flips between Red and Black each week.</div>';
@@ -676,7 +677,7 @@
         '<button class="btn sm" style="align-self:flex-start" data-a="ob" data-v="addrow">' + I.plus + 'Add a row</button>';
     } else if (name === 'Red/Black days') {
       const sc = S.settings.schedule;
-      const opt = (w) => '<label>' + DOW[w] + '<select data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+      const opt = (w) => '<label>' + DOW[w] + '<select class="wd wd-' + sc.week[w] + '" data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
       let d = today(); for (let i = 0; i < 14 && sc.week[pd(d).getDay()] !== 'alt'; i++) d = addDays(d, 1);
       const hasAlt = Object.values(sc.week).includes('alt'), cur = hasAlt ? baseDayType(d) : null;
       body = '<h1>Which days are Red and which are Black?</h1><div class="muted">Set each weekday. "Switches" means that day flips between Red and Black every week.</div>' +

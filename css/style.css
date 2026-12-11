@@ -317,3 +317,35 @@ textarea.inp { padding: 10px 12px; min-height: 80px; resize: vertical; }
 .ob-rows { display: flex; flex-direction: column; gap: 8px; }
 .ob-row { display: flex; gap: 8px; align-items: center; }
 .ob-row .inp { min-height: 44px; }
+
+/* v4: cleaner + mobile fixes */
+.main { padding-bottom: 140px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.toolbar .filters { flex: 1 1 100%; }
+.toolbar .switch-row { margin-top: 0; }
+.views.chips.scroll { flex-wrap: nowrap; }
+.views .chip { min-height: 38px; }
+.week-grid select.wd-red { background: var(--red-bg); color: var(--red-fg); border-color: transparent; font-weight: 600; }
+.week-grid select.wd-black { background: var(--blk-bg); color: var(--blk-fg); border-color: transparent; font-weight: 600; }
+.week-grid select.wd-alt { background: linear-gradient(135deg, var(--red-bg) 0 50%, var(--blk-bg) 50% 100%); color: var(--text); border-color: transparent; font-weight: 600; }
+.seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; flex-wrap: nowrap; }
+.seg button { justify-content: center; text-align: center; padding: 8px 14px; }
+.row-sub { margin-top: 2px; }
+.desk-only { }
+@media (max-width: 760px) {
+  .main { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+  .desk-only { display: none; }
+  .stack-phone { grid-template-columns: 1fr !important; }
+  .seg { display: grid; width: 100%; }
+  .seg button + button { border-left: 1px solid var(--border2); }
+  .week-grid select { text-align: center; text-align-last: center; padding: 0 2px; background-image: none; appearance: none; -webkit-appearance: none; }
+  .tr { padding: 12px 14px; gap: 8px; align-items: center; }
+  .tr .c-desc { order: -1; flex: 1 1 100%; }
+  .tr .c-turn { display: none; }
+  .tr .c-turn.show { display: flex; }
+  .tr .c-class span.small { display: none; }
+  .tr .row-sub { font-size: 12px; }
+  .mode-toggle { width: 40px; height: 40px; opacity: .9; }
+  .head .muted.small { font-size: 12px; }
+  .list-card .row .btn.sm { min-width: 44px; padding: 0 10px; }
+}
