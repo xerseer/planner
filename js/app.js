@@ -762,15 +762,13 @@
     const live = L.filter((x) => !x.deletedAt), gone = L.filter((x) => x.deletedAt);
     const row = (x) => {
       const r = roleOf(x.name), n = esc(x.name);
-      const badges = rankPill(r.rank) + (r.inv ? ' <span class="pill h-green" title="Can\'t be deleted">' + I.lock + 'Protected</span>' : '') + (r.over ? ' <span class="pill h-magenta" title="Only overarching Overseers can open it">Overarching</span>' : '') + (x.name === me ? ' <span class="pill h-none">you</span>' : '');
-      const btns = (canLogin(me, x.name) ? '<button class="btn sm" data-a="adminopen" data-v="' + n + '">' + I.arrowR + 'Open</button>' : canView(me, x.name, x.hasPin) ? '<button class="btn sm" data-a="adminview" data-v="' + n + '">' + I.eye + 'View</button>' : '') +
-        (canSetRank(me, x.name) || (canFlags(me) && x.name !== FOUNDER) ? '<button class="btn sm" data-a="adminmanage" data-v="' + n + '">' + I.gear + 'Rank</button>' : '') +
-        (canDelete(me, x.name) ? '<button class="btn sm danger" data-a="admindel" data-v="' + n + '" aria-label="Delete ' + n + '">' + I.trash + '</button>' : '');
-      return '<div class="row adm-row"><span style="color:var(--accent);display:inline-flex">' + I.user + '</span><div class="row-main"><div class="row-title adm-t">' + n + ' ' + badges + '</div><div class="row-sub">' + (x.hasPin ? 'Has a PIN' : 'No PIN') + ' · ' + x.tasks + ' tasks · used ' + ago(x.updatedAt) + '</div></div><div class="adm-b">' + btns + '</div></div>';
+      const badges = (x.name === me ? '<span class="pill h-green">you</span>' : '') + rankPill(r.rank) +
+        (r.inv ? '<span class="adm-ic" title="Protected: can\'t be deleted" aria-label="Protected">' + I.lock + '</span>' : '') + (r.over ? '<span class="adm-ic over" title="Overarching" aria-label="Overarching">' + I.eye + '</span>' : '');
+      return '<div class="row clickable adm-row" data-acct="' + n + '" data-pin="' + (x.hasPin ? 1 : 0) + '" data-a="acctmenu" data-v="' + n + '" role="button" tabindex="0" aria-label="' + n + ', actions"><span class="adm-av">' + n.slice(0, 1).toUpperCase() + '</span><div class="row-main"><div class="row-title adm-t">' + n + badges + '</div><div class="row-sub">' + (x.hasPin ? 'PIN: <span class="pin-dots">•••••</span>' : 'No PIN') + '</div></div>' + (canLogin(me, x.name) || canView(me, x.name, x.hasPin) || canSetRank(me, x.name) || canDelete(me, x.name) || (canFlags(me) && x.name !== FOUNDER) ? '<span class="adm-more" aria-hidden="true">' + I.more + '</span>' : '') + '</div>';
     };
     const grow = (x) => { const left = Math.max(0, DAY - (Date.now() - x.deletedAt)); const h = Math.floor(left / 36e5), mi = Math.floor((left % 36e5) / 6e4);
       return '<div class="row"><span style="color:var(--muted);display:inline-flex">' + I.archive + '</span><div class="row-main"><div class="row-title">' + esc(x.name) + '</div><div class="row-sub">Deleted ' + ago(x.deletedAt) + ' · gone for good in ' + h + ' h ' + mi + ' min</div></div>' + (myRank >= 2 ? '<button class="btn sm" data-a="adminrestore" data-v="' + esc(x.name) + '">' + I.undo + 'Restore</button>' : '') + '</div>'; };
-    return head + '<section class="card list-card">' + cardHead('user', 'Accounts (' + live.length + ')') + (live.map(row).join('') || '<div class="empty">No accounts.</div>') + '</section>' +
+    return head + '<section class="card list-card">' + cardHead('user', 'Accounts (' + live.length + ')') + '<div class="help" style="margin:-4px 0 4px">Tap or hold an account for options.</div>' + (live.map(row).join('') || '<div class="empty">No accounts.</div>') + '</section>' +
       '<section class="card list-card">' + cardHead('archive', 'Archive') + '<div class="help" style="margin:-4px 0 6px">Deleted accounts stay here for 1 day, then they are removed for good.</div>' + (gone.map(grow).join('') || '<div class="empty">Nothing in the archive.</div>') + '</section>' +
       '<section class="card"><details><summary style="cursor:pointer;font-weight:600">How ranks work</summary><div class="help" style="margin-top:8px;line-height:1.6">' +
       '<b>Founder</b>: everything an Overseer can do. Always protected and overarching. Can make other Founders. The "admin" account is always Founder.<br>' +
@@ -1439,6 +1437,11 @@
     if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
     renderMenu();
   }
+  function openAcctMenu(el, x, y) {
+    ui.menu = { kind: 'actx', target: el.dataset.acct, pin: el.dataset.pin === '1', rect: { left: x, right: x, top: y, bottom: y } };
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+    renderMenu();
+  }
   function closeMenu() { ui.menu = null; const r = $('#menu-root'); if (r) r.innerHTML = ''; }
   function menuModel(mn) {
     if (mn.kind === 'prog' || mn.kind === 'turn' || mn.kind === 'types') {
@@ -1453,6 +1456,17 @@
     if (mn.kind.startsWith('fval-')) {
       const key = mn.kind.slice(5), cur = ui.work[key] || (key === 'sort' ? 'priority' : '');
       return { head: key === 'sort' ? 'Sort by' : FILTER_NAMES[key], items: filterOpts(key).map((o) => ({ v: o.k, on: cur === o.k, label: o.h ? '<span class="pill h-' + o.h + '">' + esc(o.n) + '</span>' : esc(o.n) })) };
+    }
+    if (mn.kind === 'actx') {
+      const n = mn.target, me = actor(), hasPin = mn.pin;
+      const it = (v, icon, label, cls) => ({ v, label: '<span class="ctx-i ' + (cls || '') + '">' + I[icon] + esc(label) + '</span>', plain: true });
+      const items = [];
+      if (canLogin(me, n)) items.push(it('adminopen', 'arrowR', 'Open (sign in as ' + n + ')'));
+      if (canView(me, n, hasPin)) items.push(it('adminview', 'eye', 'View (read only)'));
+      if (canSetRank(me, n) || (canFlags(me) && n !== FOUNDER)) items.push(it('adminmanage', 'gear', 'Rank and settings…'));
+      if (canDelete(me, n)) { if (items.length) items.push({ sep: true }); items.push(it('admindel', 'trash', 'Delete', 'danger')); }
+      if (!items.length) items.push({ v: 'none', label: '<span class="ctx-i muted">' + (n === me ? 'This is you' : 'Your rank can\'t change this account') + '</span>', plain: true });
+      return { head: n, items };
     }
     if (mn.kind === 'ctx') {
       const a = S.assignments.find((x) => x.id === mn.target.slice(5)); if (!a) return { items: [] };
@@ -1494,6 +1508,7 @@
     if (mn.kind === 'filteradd') { ui.menu = { kind: 'fval-' + v, target: 'filter', rect: mn.rect }; return renderMenu(); }
     if (mn.kind.startsWith('fval-')) { const key = mn.kind.slice(5); ui.work[key] = v; if (key !== 'sort') ui.workView = ''; closeMenu(); return render(); }
     if (mn.kind === 'ctx') { closeMenu(); return ctxAction(mn.target.slice(5), v); }
+    if (mn.kind === 'actx') { const n = mn.target; closeMenu(); if (v === 'none') return; const b = document.createElement('button'); b.dataset.a = v; b.dataset.v = n; b.style.display = 'none'; document.body.appendChild(b); b.click(); b.remove(); return; }
     const key = mn.kind === 'prog' ? 'progress' : mn.kind === 'turn' ? 'turnedIn' : 'types';
     const obj = mn.target === 'sheet' ? ui.sheet : S.assignments.find((x) => x.id === mn.target.slice(5));
     if (!obj) return closeMenu();
@@ -1662,6 +1677,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.acct) { e.preventDefault(); const r = e.target.getBoundingClientRect(); openAcctMenu(e.target, r.left + 40, r.bottom - 6); return; }
     if (e.key === 'Escape') { const vw = $('#viewer'); if (vw && vw.innerHTML) { vw.innerHTML = ''; return; } if (ui.menu) { closeMenu(); return; } if (ui.sheet) { closeSheet(); return; } }
     if (e.key === 'Enter' && ui.sheet && ui.sheet.kind === 'add' && e.target.dataset && e.target.dataset.m && e.target.dataset.m.startsWith('vals.')) {
       e.preventDefault();
@@ -1906,6 +1922,7 @@
       case 'unarchive': { const t = S.assignments.find((x) => x.id === m.id); if (t) { delete t.archived; m.archived = false; commit(); renderSheet(); toast('Unarchived'); } break; }
 
       // admin
+      case 'acctmenu': { const r = el.getBoundingClientRect(); openAcctMenu(el, e.clientX || r.left + 40, e.clientY || r.bottom - 6); break; }
       case 'adminreload': ui.adminList = null; render(); break;
       case 'adminopen': if (!canLogin(actor(), v)) { toast('You can\'t open that account.'); return; } await enterAccount(v, false); toast('Opened ' + v + '.'); break;
       case 'adminview': { const x = (ui.adminList || []).find && ui.adminList.find((y) => y.name === v); if (!canView(actor(), v, x && x.hasPin)) { toast('You can\'t view that account.'); return; } await enterAccount(v, !canLogin(actor(), v)); break; }
@@ -1947,6 +1964,8 @@
   document.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || !S || ui.sheet || ui.reorder) return;
     if (e.target.closest('button, a, input, select, textarea, .dd')) return;
+    const ac = e.target.closest('[data-acct]');
+    if (ac) { lp = { id: null, x: e.clientX, y: e.clientY, t: setTimeout(() => { ui.swallowClick = true; openAcctMenu(ac, lp.x, lp.y); lp = null; }, 480) }; return; }
     const id = ctxTarget(e.target); if (!id) return;
     lp = { id, x: e.clientX, y: e.clientY, t: setTimeout(() => { ui.swallowClick = true; openContext(id, lp.x, lp.y); lp = null; }, 480) };
   });
@@ -1955,6 +1974,7 @@
   document.addEventListener('pointerup', cancelLp); document.addEventListener('pointercancel', cancelLp);
   document.addEventListener('contextmenu', (e) => {
     if (!S || ui.sheet) return;
+    const ac = e.target.closest('[data-acct]'); if (ac) { e.preventDefault(); openAcctMenu(ac, e.clientX, e.clientY); return; }
     const id = ctxTarget(e.target); if (!id) return;
     e.preventDefault(); openContext(id, e.clientX, e.clientY);
   });
