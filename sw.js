@@ -1,5 +1,5 @@
 // Offline support: keep the app's own files cached; always try the network first so updates show up.
-const CACHE = 'planner-v18';
+const CACHE = 'planner-v19';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/store.js', 'js/seed.js', 'js/firebase-config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const KEEP = [CACHE, 'planner-rem'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

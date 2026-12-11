@@ -461,8 +461,9 @@
     if (a.grade) subs.push('grade ' + a.grade);
     if (a.repeat) subs.push('↻ ' + (a.repeat === 'week' ? 'weekly' : 'each class'));
     if (a.types && a.types.includes('talk') && period(a.classId) && period(a.classId).teacher) subs.push('see ' + period(a.classId).teacher);
+    const ln = lastNote(a);
     return '<div class="row clickable" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) +
-      '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(subs.join(' · ')) + '</div></div>' +
+      '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(subs.join(' · ')) + '</div>' + (ln ? '<div class="row-note">' + I.pencil + esc(ln.text) + '</div>' : '') + '</div>' +
       (right != null ? right : '<div class="due ' + dueClass(a) + '">' + dueText(a) + '</div>') + '</div>';
   }
   const cardHead = (icon, title, link) => '<h2><span class="h2l">' + I[icon] + title + '</span>' + (link || '') + '</h2>';
@@ -714,8 +715,9 @@
   const rankOf = (name) => roleOf(name).rank;
   const rankPill = (k) => { const r = RANKS[k]; return k ? '<span class="pill h-' + r.h + '">' + r.n + '</span>' : ''; };
   function canLogin(act, t) {
-    if (!t || t === act || t === FOUNDER || t === ROLES_DOC) return false;
+    if (!t || t === act || t === ROLES_DOC) return false;
     const ar = rankOf(act), tr = rankOf(t);
+    if (t === FOUNDER) return ar === 4;
     if (roleOf(t).over) return roleOf(act).over && ar >= 3 && ar >= tr;
     return ar >= 2 && tr < ar;
   }
@@ -807,8 +809,10 @@
   }
   async function enterAccount(name, viewOnly) {
     const rec = await P.store.load(name); if (!rec) { toast('Could not open ' + name); return; }
+    ui.adminList = null;
+    if (!viewOnly && rankOf(actor()) === 4 && rankOf(name) === 4) { await save(); location.hash = '#/dashboard'; startSession(name, rec.pinHash, rec.data); return; }
     if (!ui.returnTo) { await save(); ui.returnTo = { name: user, pinHash }; }
-    ui.viewOnly = !!viewOnly; ui.adminList = null;
+    ui.viewOnly = !!viewOnly;
     location.hash = '#/dashboard';
     startSession(name, rec.pinHash, rec.data, { temp: true });
   }
@@ -821,6 +825,68 @@
     startSession(r.name, rec.pinHash, rec.data);
   }
   const asBanner = () => ui.returnTo ? '<div class="as-banner">' + (ui.viewOnly ? I.eye : I.user) + '<span>' + (ui.viewOnly ? 'Viewing <b>' + esc(user) + '</b> (read only, changes aren\'t saved)' : 'Signed in as <b>' + esc(user) + '</b>') + '</span><button class="btn sm" data-a="backtome">' + I.arrowL + 'Back to ' + esc(ui.returnTo.name) + '</button></div>' : '';
+
+
+  // ---------- Hold menus for classes, presets, events ----------
+  function openHoldMenu(spec, x, y) {
+    ui.menu = { kind: 'hctx', target: spec, rect: { left: x, right: x, top: y, bottom: y } };
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+    renderMenu();
+  }
+  function holdModel(spec) {
+    const [kind, id] = spec.split(':');
+    const it = (v, icon, label, cls) => ({ v, label: '<span class="ctx-i ' + (cls || '') + '">' + I[icon] + esc(label) + '</span>', plain: true });
+    const sep = { sep: true };
+    if (kind === 'class') { const c = period(id); if (!c) return { items: [] };
+      return { head: c.name, items: [it('h-add', 'plus', 'Add assignment'), it('h-work', 'list', 'See its work'), sep, it('h-edit', 'pencil', 'Edit class'), it('h-dup', 'plus', 'Duplicate', 'blue'), it('h-del', 'trash', 'Delete', 'danger')] }; }
+    if (kind === 'preset') { const pr = preset(id); if (!pr) return { items: [] };
+      return { head: pr.name, items: [it('h-use', 'plus', 'Add with this preset'), it('h-edit', 'pencil', 'Edit preset'), sep, it('h-dup', 'plus', 'Duplicate', 'blue'), it('h-del', 'trash', 'Delete', 'danger')] }; }
+    if (kind === 'event') { const ev = event(id); if (!ev) return { items: [] };
+      return { head: ev.title, items: [it('h-prep', 'plus', 'Add prep task'), it('h-edit', 'pencil', 'Edit event'), sep, it('h-dup', 'plus', 'Duplicate', 'blue'), it('h-del', 'trash', 'Delete', 'danger')] }; }
+    return { items: [] };
+  }
+  function holdAction(spec, v) {
+    const [kind, id] = spec.split(':');
+    const click = (a, extra) => { const b = document.createElement('button'); b.dataset.a = a; b.dataset.id = id; Object.assign(b.dataset, extra || {}); b.style.display = 'none'; document.body.appendChild(b); b.click(); b.remove(); };
+    if (kind === 'class') {
+      const c = period(id); if (!c) return;
+      if (v === 'h-add') openSheet(newAdd(id));
+      if (v === 'h-work') click('filterclass');
+      if (v === 'h-edit') click('editperiod');
+      if (v === 'h-dup') { const u = snapshotUndo('duplicate'); const n = Object.assign({}, c, { id: uid(), name: c.name + ' (copy)' }); S.periods.push(n); commit(); toast('Duplicated ' + c.name, u); }
+      if (v === 'h-del') { const n = S.assignments.filter((x) => x.classId === id).length; const u = snapshotUndo('delete'); S.periods = S.periods.filter((x) => x.id !== id); commit(); toast('Deleted ' + c.name + (n ? '. Its ' + n + ' tasks now show "No class".' : ''), u); }
+    }
+    if (kind === 'preset') {
+      const pr = preset(id); if (!pr) return;
+      if (v === 'h-use') { const m = newAdd(pr.classIds[0]); pickPreset(m, id); m.presetTouched = true; openSheet(m); }
+      if (v === 'h-edit') click('editpreset');
+      if (v === 'h-dup') { const u = snapshotUndo('duplicate'); const n = JSON.parse(JSON.stringify(pr)); n.id = uid(); n.name = pr.name + ' (copy)'; S.presets.push(n); commit(); toast('Duplicated ' + pr.name, u); }
+      if (v === 'h-del') { const u = snapshotUndo('delete'); S.presets = S.presets.filter((x) => x.id !== id); commit(); toast('Deleted preset ' + pr.name, u); }
+    }
+    if (kind === 'event') {
+      const ev = event(id); if (!ev) return;
+      if (v === 'h-prep') { ui.sheet = { kind: 'event', id }; click('addprep'); }
+      if (v === 'h-edit') click('editevent');
+      if (v === 'h-dup') { const u = snapshotUndo('duplicate'); const n = Object.assign({}, ev, { id: uid(), title: ev.title + ' (copy)' }); S.events.push(n); commit(); toast('Duplicated ' + ev.title, u); }
+      if (v === 'h-del') { const u = snapshotUndo('delete'); S.events = S.events.filter((x) => x.id !== id); S.assignments.forEach((x) => { if (x.eventId === id) x.eventId = null; }); commit(); toast('Deleted ' + ev.title, u); }
+    }
+  }
+
+  // ---------- Quick notes on tasks ----------
+  const lastNote = (a) => (a.log && a.log.length ? a.log[a.log.length - 1] : null);
+  const fmtWhen = (ms) => { const d = new Date(ms); return MON[d.getMonth()] + ' ' + d.getDate() + ', ' + fmtTime(pad(d.getHours()) + ':' + pad(d.getMinutes())); };
+  function noteList(m, editable) {
+    const log = m.log || [];
+    return log.slice().reverse().map((n) => '<div class="note"><div class="note-t">' + esc(n.text) + '</div><div class="note-m">' + esc(fmtWhen(n.at)) + (editable ? ' · <button class="linkish" data-a="delnote" data-v="' + n.id + '">Remove</button>' : '') + '</div></div>').join('');
+  }
+  function sheetNote(m) {
+    const t = S.assignments.find((x) => x.id === m.id);
+    return '<div class="sheet-head"><h2>Note</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      '<div class="help">' + esc(t ? t.description : '') + '</div>' +
+      '<label class="field"><span class="lbl">What did the teacher say?</span><textarea class="inp" data-m="draft" data-focus placeholder="Only #1-10 are required. Due after the break.">' + esc(m.draft || '') + '</textarea></label>' +
+      (t && t.log && t.log.length ? '<div class="field"><span class="lbl">Earlier notes</span><div class="notes">' + noteList(t, true) + '</div></div>' : '') +
+      '<div class="sheet-foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="savenote">' + I.save + 'Save note</button></div>';
+  }
 
   // ---------- Layout ----------
   const MAIN_ROUTES = [['dashboard', 'Dashboard', 'home'], ['calendar', 'Calendar', 'month'], ['timeline', 'Timeline', 'timeline'], ['work', 'All work', 'list'], ['classes', 'Classes', 'book'], ['settings', 'Settings', 'gear']];
@@ -913,7 +979,7 @@
     if (e.time) sub.push(esc(e.time));
     if (linked.length) sub.push(done + ' of ' + linked.length + ' prep done');
     if (e.grade) sub.push('grade ' + esc(e.grade));
-    return '<div class="row clickable" data-a="editevent" data-id="' + e.id + '">' + box + '<div class="row-main"><div class="row-title" style="display:flex;gap:6px;align-items:center"><span style="color:var(--accent);display:inline-flex">' + evIcon(e.type) + '</span>' + esc(e.title) + '</div><div class="row-sub">' + sub.join(' · ') + '</div>' +
+    return '<div class="row clickable" data-hold="event:' + e.id + '" data-a="editevent" data-id="' + e.id + '">' + box + '<div class="row-main"><div class="row-title" style="display:flex;gap:6px;align-items:center"><span style="color:var(--accent);display:inline-flex">' + evIcon(e.type) + '</span>' + esc(e.title) + '</div><div class="row-sub">' + sub.join(' · ') + '</div>' +
       (linked.length ? '<div class="bar"><div style="width:' + pct + '%"></div></div>' : '') + '</div>' + (e.classId ? classPill(e.classId) : '') + '</div>';
   }
 
@@ -921,7 +987,7 @@
     const t = today(), kind = ui.tlKind || 'all', start = ui.tlStart && ui.tlStart > t ? ui.tlStart : t;
     const late = kind === 'events' || start !== t ? [] : S.assignments.filter((a) => isLate(a) && !a.archived).sort((a, b) => a.due.localeCompare(b.due));
     const item = (a) => '<div class="tl-item" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) + '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div>' + (a.assigned && U().showAgo ? '<div class="row-sub">' + esc(agoLabel(a.assigned)) + '</div>' : '') + '</div>' + dd('prog', 'task:' + a.id, a.progress) + '</div>';
-    const evItem = (e) => '<div class="tl-item ev" data-a="editevent" data-id="' + e.id + '"><span class="ico">' + evIcon(e.type) + '</span><div class="row-main"><div class="row-title">' + esc(e.title) + '</div><div class="row-sub">' + esc((e.classId ? className(e.classId) + ' · ' : '') + e.type + (e.time ? ' · ' + e.time : '')) + '</div></div>' + (e.classId ? classPill(e.classId) : '') + '</div>';
+    const evItem = (e) => '<div class="tl-item ev" data-hold="event:' + e.id + '" data-a="editevent" data-id="' + e.id + '"><span class="ico">' + evIcon(e.type) + '</span><div class="row-main"><div class="row-title">' + esc(e.title) + '</div><div class="row-sub">' + esc((e.classId ? className(e.classId) + ' · ' : '') + e.type + (e.time ? ' · ' + e.time : '')) + '</div></div>' + (e.classId ? classPill(e.classId) : '') + '</div>';
     let html = '';
     if (late.length) html += '<div class="tl-day"><div class="tl-date"><span class="dn" style="color:var(--danger)">Late</span><span class="rel">' + late.length + ' item' + (late.length > 1 ? 's' : '') + '</span></div><div class="tl-items">' + late.map(item).join('') + '</div></div>';
     for (let i = 0; i < ui.tlDays; i++) {
@@ -993,7 +1059,7 @@
       '<div class="c-handle handle">' + (drag ? I.grip : '') + '</div><div class="c-num muted small">' + a.order + '</div>' +
       '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
       '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + (U().classLabel === 'name' ? '' : '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span>') + '</div>' +
-      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([U().showAgo ? agoLabel(a.assigned) : '', a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : '', a.photos.length ? a.photos.length + (a.photos.length === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([U().showAgo ? agoLabel(a.assigned) : '', a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : '', a.photos.length ? a.photos.length + (a.photos.length === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' · ')) + '</div>' + (lastNote(a) ? '<div class="row-note">' + I.pencil + esc(lastNote(a).text) + '</div>' : '') + '</div>' +
       (a.subtasks.length ? '<button type="button" class="steps-toggle ' + (ui.openSteps[a.id] ? 'open' : '') + '" data-a="togglesteps" data-id="' + a.id + '">' + I.list + stepCount(a) + '<span class="caret">' + I.caret + '</span></button>' + (ui.openSteps[a.id] ? stepsList(a) : '') : '') + '</div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
       '<div class="c-turn ' + ((a.progress === 'done' && a.turnedIn === 'no') || a.turnedIn === 'yes' ? 'show' : '') + '" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + (a.turnedIn === 'na' && a.progress !== 'done' ? '<span class="muted small" style="padding-left:4px">—</span>' : dd('turn', 'task:' + a.id, a.turnedIn)) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
@@ -1023,7 +1089,7 @@
   function pageClasses() {
     const row = (p) => {
       const open = S.assignments.filter((a) => a.classId === p.id && ['todo', 'next', 'doing'].includes(a.progress)).length;
-      return '<div class="row">' + classPill(p.id) + '<div class="row-main clickable" data-a="filterclass" data-id="' + p.id + '"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + [open ? open + ' to do' : 'Nothing to do', p.teacher || ''].filter(Boolean).map(esc).join(' · ') + '</div></div>' +
+      return '<div class="row" data-hold="class:' + p.id + '">' + classPill(p.id) + '<div class="row-main clickable" data-a="filterclass" data-id="' + p.id + '"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + [open ? open + ' to do' : 'Nothing to do', p.teacher || ''].filter(Boolean).map(esc).join(' · ') + '</div></div>' +
         '<button class="btn sm" data-a="add" data-class="' + p.id + '" aria-label="Add assignment for ' + esc(p.name) + '" title="Add assignment">' + I.plus + '</button><button class="btn sm" data-a="editperiod" data-id="' + p.id + '">' + I.pencil + 'Edit</button></div>';
     };
     const grp = (title, ps, empty) => '<section class="card list-card">' + cardHead('book', title) + (ps.map(row).join('') || '<div class="empty">' + empty + '</div>') + '</section>';
@@ -1034,7 +1100,7 @@
     const presetCard = '<section class="card list-card" id="presets">' + cardHead('preset', 'Presets', '<button class="linkish" data-a="addpreset">' + I.plus + 'Preset</button>') + '<div class="help" style="margin:-4px 0 6px">Templates for adding assignments fast. You only type the parts that change.</div>' + S.presets.map((p) => {
         const ex = buildDesc(p, p.fields.map((f) => f.label.toLowerCase()));
         const cls = p.classIds.length ? p.classIds.map((id) => (period(id) ? period(id).code : '')).join(', ') : 'All classes';
-        return '<div class="row clickable" data-a="editpreset" data-id="' + p.id + '"><span style="color:var(--accent);display:inline-flex">' + I.preset + '</span><div class="row-main"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + esc(cls) + ' · ' + esc(ex || 'No boxes') + '</div></div>' + typePills(p.types) + '</div>';
+        return '<div class="row clickable" data-hold="preset:' + p.id + '" data-a="editpreset" data-id="' + p.id + '"><span style="color:var(--accent);display:inline-flex">' + I.preset + '</span><div class="row-main"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + esc(cls) + ' · ' + esc(ex || 'No boxes') + '</div></div>' + typePills(p.types) + '</div>';
       }).join('') + '</section>';
     if (route() === 'presets') setTimeout(() => { const el = $('#presets'); if (el) el.scrollIntoView({ block: 'start' }); }, 30);
     return '<header class="head"><div><h1>Classes &amp; presets</h1><div class="muted small">Schedule: ' + sched + ' · <a href="#/settings">change</a></div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addperiod">' + I.plus + 'Class</button></div></header>' + body + presetCard;
@@ -1045,7 +1111,7 @@
       '<section class="card list-card">' + S.presets.map((p) => {
         const ex = buildDesc(p, p.fields.map((f) => f.label.toLowerCase()));
         const cls = p.classIds.length ? p.classIds.map((id) => (period(id) ? period(id).code : '')).join(', ') : 'All classes';
-        return '<div class="row clickable" data-a="editpreset" data-id="' + p.id + '"><span style="color:var(--accent);display:inline-flex">' + I.preset + '</span><div class="row-main"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + esc(cls) + ' · ' + esc(ex || 'No boxes') + '</div></div>' + typePills(p.types) + '<span class="tag" style="display:inline-flex;gap:4px;align-items:center;margin-left:8px">' + I.pencil + 'Edit</span></div>';
+        return '<div class="row clickable" data-hold="preset:' + p.id + '" data-a="editpreset" data-id="' + p.id + '"><span style="color:var(--accent);display:inline-flex">' + I.preset + '</span><div class="row-main"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + esc(cls) + ' · ' + esc(ex || 'No boxes') + '</div></div>' + typePills(p.types) + '<span class="tag" style="display:inline-flex;gap:4px;align-items:center;margin-left:8px">' + I.pencil + 'Edit</span></div>';
       }).join('') + '</section>';
   }
 
@@ -1266,7 +1332,7 @@
     return chip(m.due === 'next', 'set', 'due', 'next', 'Next class' + (nd ? ' · ' + esc(fmtShort(nd)) : '')) +
       chip(m.due === 'tomorrow', 'set', 'due', 'tomorrow', 'Tomorrow') + chip(m.due === 'pick', 'set', 'due', 'pick', 'Pick date') + chip(m.due === 'none', 'set', 'due', 'none', 'None');
   }
-  const ddRow = (m) => '<div class="field"><span class="lbl">Status</span><div class="tagrow">' + dd('prog', 'sheet', m.progress) + dd('turn', 'sheet', m.turnedIn) + '</div></div>' +
+  const ddRow = (m) => '<div class="field"><span class="lbl">Status</span><div class="tagrow">' + dd('prog', 'sheet', m.progress) + '<span class="tsep" aria-hidden="true"></span>' + dd('turn', 'sheet', m.turnedIn) + '</div></div>' +
     '<div class="field"><span class="lbl">Type</span><button type="button" class="tagrow typerow" data-a="menu" data-kind="types" data-target="sheet">' + (m.types.length ? m.types.map((k) => { const t = typeOf(k); return '<span class="pill h-' + t.h + '">' + esc(t.n) + '</span>'; }).join('') : '<span class="ph">Pick types</span>') + '<span class="caret">' + I.caret + '</span></button></div>';
   const timeChip = (m) => (m.dueTime || m.showTime) ? '' : chip(false, 'showtime', 'dueTime', '1', I.clock + 'Add time');
   const timeInput = (m) => (m.dueTime || m.showTime) ? '<span class="timebox"><input type="time" class="inp" data-m="dueTime" value="' + esc(m.dueTime || '') + '" aria-label="Due time"><button type="button" class="icon-btn sm" data-a="cleartime" aria-label="Remove time">' + I.x + '</button></span>' : '';
@@ -1286,7 +1352,7 @@
     return '<div class="sheet-head"><h2>New assignment</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
       (ps.length ? '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + ps.map((x) => chip(m.classId === x.id, 'setclass', 'classId', x.id, classChip(x))).join('') + '</div></div>'
         : '<div class="banner"><div style="flex:1">No classes yet.</div><a class="btn sm" href="#/classes" data-a="close">Add classes</a></div>') +
-      '<div class="field"><span class="lbl">Preset</span><div class="chips scroll">' + presetsFor(m.classId).map((x) => chip(m.presetId === x.id, 'setpreset', 'presetId', x.id, esc(x.name))).join('') + '</div></div>' +
+      (presetsFor(m.classId).length ? '<div class="field"><span class="lbl">Preset</span><div class="chips scroll">' + presetsFor(m.classId).map((x) => chip(m.presetId === x.id, 'setpreset', 'presetId', x.id, esc(x.name))).join('') + '</div></div>' : '') +
       fieldHtml +
       '<div class="field"><span class="lbl">Due</span><div class="chips sm scroll">' + dueChips(m) + (m.due !== 'none' ? timeChip(m) : '') + '</div>' + ((m.due === 'pick' || ((m.dueTime || m.showTime) && m.due !== 'none')) ? '<div class="duebox">' + (m.due === 'pick' ? '<input type="date" class="inp" data-m="dueDate" value="' + esc(m.dueDate) + '" aria-label="Due date">' : '') + (m.due !== 'none' ? timeInput(m) : '') + '</div>' : '') + '</div>' +
       ddRow(m) +
@@ -1327,11 +1393,12 @@
       '<div class="chips sm scroll">' + chip(false, 'duequick', 'due', 'next', 'Next class') + chip(false, 'duequick', 'due', 'tomorrow', 'Tomorrow') + timeChip(m) + chip(false, 'duequick', 'due', 'none', 'No date') + '</div></div>' +
       '<label class="field inline"><span class="lbl">Assigned</span><input type="date" class="inp" data-m="assigned" value="' + esc(m.assigned || '') + '"></label>' +
       photoStrip(m) +
+      '<div class="field"><span class="lbl">Notes from class</span>' + (m.log && m.log.length ? '<div class="notes">' + noteList(m, true) + '</div>' : '') + '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addnoteedit">' + I.plus + 'Add note</button></div>' +
       repeatField(m) +
       stepsEditor(m) +
       '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
       '<label class="field"><span class="lbl">Grade (optional)</span><input class="inp" data-m="grade" value="' + esc(m.grade || '') + '" placeholder="95%, 18/20, A-"></label>' +
-      '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes || '') + '</textarea></label>' +
+      '<label class="field"><span class="lbl">Details</span><textarea class="inp" data-m="notes">' + esc(m.notes || '') + '</textarea></label>' +
       (m.subtasks && m.subtasks.length ? '' : '<label class="field"><span class="lbl">Make this a step of another task</span><select class="inp" data-m="parentId"><option value="">Keep as its own task</option>' + S.assignments.filter((x) => x.id !== m.id && x.turnedIn !== 'yes').sort((x, y) => (x.classId === m.classId ? -1 : 0) - (y.classId === m.classId ? -1 : 0) || byOrder(x, y)).map((x) => '<option value="' + x.id + '"' + (m.parentId === x.id ? ' selected' : '') + '>' + esc((period(x.classId) ? period(x.classId).code + ' · ' : '') + x.description) + '</option>').join('') + '</select></label>') +
       '<div class="field"><span class="lbl">Priority · #' + (S.assignments.find((a) => a.id === m.id) || {}).order + '</span><div class="chips">' +
       ['top', 'up', 'down', 'bottom'].map((h) => '<button type="button" class="chip" data-a="move" data-v="' + h + '">' + I[h] + { top: 'To top', up: 'Up', down: 'Down', bottom: 'To bottom' }[h] + '</button>').join('') + '</div></div>' +
@@ -1406,7 +1473,7 @@
     const m = ui.sheet;
     if (!m) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
     const prev = root.querySelector('.sheet'); const top = prev ? prev.scrollTop : 0;
-    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset, week: sheetWeek, archive: sheetArchive, admindel: sheetAdminDel, adminmanage: sheetAdminManage }[m.kind](m);
+    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset, week: sheetWeek, archive: sheetArchive, admindel: sheetAdminDel, adminmanage: sheetAdminManage, note: sheetNote }[m.kind](m);
     const fade = ui.fadeSheet; ui.fadeSheet = false;
     if (prev && prev.dataset.kind === m.kind) {
       prev.innerHTML = '<div class="grabber"></div><div class="sheet-body' + (fade ? ' fade' : '') + '">' + body + '</div>';
@@ -1457,6 +1524,7 @@
       const key = mn.kind.slice(5), cur = ui.work[key] || (key === 'sort' ? 'priority' : '');
       return { head: key === 'sort' ? 'Sort by' : FILTER_NAMES[key], items: filterOpts(key).map((o) => ({ v: o.k, on: cur === o.k, label: o.h ? '<span class="pill h-' + o.h + '">' + esc(o.n) + '</span>' : esc(o.n) })) };
     }
+    if (mn.kind === 'hctx') return holdModel(mn.target);
     if (mn.kind === 'actx') {
       const n = mn.target, me = actor(), hasPin = mn.pin;
       const it = (v, icon, label, cls) => ({ v, label: '<span class="ctx-i ' + (cls || '') + '">' + I[icon] + esc(label) + '</span>', plain: true });
@@ -1464,6 +1532,7 @@
       if (canLogin(me, n)) items.push(it('adminopen', 'arrowR', 'Open (sign in as ' + n + ')'));
       if (canView(me, n, hasPin)) items.push(it('adminview', 'eye', 'View (read only)'));
       if (canSetRank(me, n) || (canFlags(me) && n !== FOUNDER)) items.push(it('adminmanage', 'gear', 'Rank and settings…'));
+      if (canLogin(me, n)) items.push(it('adminpin', 'lock', hasPin ? 'Reset PIN' : 'Add a PIN'));
       if (canDelete(me, n)) { if (items.length) items.push({ sep: true }); items.push(it('admindel', 'trash', 'Delete', 'danger')); }
       if (!items.length) items.push({ v: 'none', label: '<span class="ctx-i muted">' + (n === me ? 'This is you' : 'Your rank can\'t change this account') + '</span>', plain: true });
       return { head: n, items };
@@ -1481,6 +1550,7 @@
       items.push(a.progress !== 'done' ? it('c-done', 'check', 'Finish') : it('c-undone', 'undo', 'Mark not done'));
       items.push(a.turnedIn === 'yes' ? it('c-unturn', 'undo', 'Mark not turned in') : it('c-turn', 'send', 'Turn in'));
       items.push(it('c-photo', 'camera', a.photos.length ? 'Add photo (' + a.photos.length + ')' : 'Add photo'));
+      items.push(it('c-note', 'pencil', a.log && a.log.length ? 'Add note (' + a.log.length + ')' : 'Add note'));
       items.push(sep, it('c-top', 'top', 'Move to top'), it('c-reorder', 'sort', 'Reorder…'), it('c-edit', 'pencil', 'Edit'), sep, it('c-dup', 'plus', 'Duplicate', 'blue'), it('c-del', 'trash', 'Delete', 'danger'));
       return { head: a.description, items };
     }
@@ -1508,6 +1578,7 @@
     if (mn.kind === 'filteradd') { ui.menu = { kind: 'fval-' + v, target: 'filter', rect: mn.rect }; return renderMenu(); }
     if (mn.kind.startsWith('fval-')) { const key = mn.kind.slice(5); ui.work[key] = v; if (key !== 'sort') ui.workView = ''; closeMenu(); return render(); }
     if (mn.kind === 'ctx') { closeMenu(); return ctxAction(mn.target.slice(5), v); }
+    if (mn.kind === 'hctx') { const sp = mn.target; closeMenu(); return holdAction(sp, v); }
     if (mn.kind === 'actx') { const n = mn.target; closeMenu(); if (v === 'none') return; const b = document.createElement('button'); b.dataset.a = v; b.dataset.v = n; b.style.display = 'none'; document.body.appendChild(b); b.click(); b.remove(); return; }
     const key = mn.kind === 'prog' ? 'progress' : mn.kind === 'turn' ? 'turnedIn' : 'types';
     const obj = mn.target === 'sheet' ? ui.sheet : S.assignments.find((x) => x.id === mn.target.slice(5));
@@ -1541,6 +1612,7 @@
       case 'c-photo': pickPhotos(id); break;
       case 'c-top': { const ut = orderUndo(); moveTask(id, 'top'); toast('Moved to the top', ut); break; }
       case 'c-reorder': ui.reorder = true; ui.flash = id; if (route() !== 'work') location.hash = '#/work'; else render(); setTimeout(() => { const r = document.querySelector('[data-row="' + id + '"]'); if (r) r.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => { ui.flash = null; }, 1500); }, 60); break;
+      case 'c-note': openSheet({ kind: 'note', id: t.id, draft: '' }); break;
       case 'c-edit': openSheet(Object.assign({ kind: 'edit' }, JSON.parse(JSON.stringify(t)))); break;
       case 'c-dup': { const c = JSON.parse(JSON.stringify(t)); c.id = uid(); c.order = S.assignments.reduce((x, a) => Math.max(x, a.order), 0) + 1; c.turnedIn = c.turnedIn === 'yes' ? 'no' : c.turnedIn; c.progress = 'todo'; c.grade = ''; c.photos = []; (c.subtasks || []).forEach((x) => { x.id = uid(); x.done = false; }); S.assignments.push(c); commit(); toast('Duplicated: ' + c.description); break; }
       case 'c-del': { const idx = S.assignments.indexOf(t); S.assignments.splice(idx, 1); commit(); toast('Deleted: ' + t.description, () => { S.assignments.splice(idx, 0, t); commit(); }); break; }
@@ -1923,6 +1995,15 @@
 
       // admin
       case 'acctmenu': { const r = el.getBoundingClientRect(); openAcctMenu(el, e.clientX || r.left + 40, e.clientY || r.bottom - 6); break; }
+      case 'adminpin': {
+        if (!canLogin(actor(), v)) return;
+        const pin = prompt('New PIN for ' + v + ' (4 to 8 digits). Leave empty to remove the PIN:'); if (pin == null) return;
+        if (pin.trim() && !/^\d{4,8}$/.test(pin.trim())) { toast('PIN must be 4 to 8 digits.'); return; }
+        const rec = await P.store.load(v); if (!rec) return;
+        rec.pinHash = pin.trim() ? P.hashPin(v, pin.trim()) : null; rec.updatedAt = Date.now();
+        try { await P.store.save(v, rec); toast(pin.trim() ? 'New PIN set for ' + v : 'PIN removed for ' + v); } catch (x) { toast('Could not change the PIN.'); }
+        ui.adminList = null; render(); break;
+      }
       case 'adminreload': ui.adminList = null; render(); break;
       case 'adminopen': if (!canLogin(actor(), v)) { toast('You can\'t open that account.'); return; } await enterAccount(v, false); toast('Opened ' + v + '.'); break;
       case 'adminview': { const x = (ui.adminList || []).find && ui.adminList.find((y) => y.name === v); if (!canView(actor(), v, x && x.hasPin)) { toast('You can\'t view that account.'); return; } await enterAccount(v, !canLogin(actor(), v)); break; }
@@ -1942,6 +2023,18 @@
         closeSheet(); ui.adminList = null; render(); break;
       }
       case 'adminrestore': if (rankOf(actor()) < 2) return; try { await adminSetDeleted(v, null); toast('Restored ' + v); } catch (x) { toast('Could not restore.'); } ui.adminList = null; render(); break;
+      case 'savenote': {
+        const t = S.assignments.find((x) => x.id === m.id); const text = (m.draft || '').trim();
+        if (!t) return closeSheet(); if (!text) { toast('Type a note first.'); return; }
+        t.log = t.log || []; const n = { id: uid(), at: Date.now(), text }; t.log.push(n);
+        commit(); closeSheet(); toast('Note saved', () => { t.log = t.log.filter((x) => x.id !== n.id); commit(); }); break;
+      }
+      case 'delnote': {
+        const tid = m.kind === 'note' ? m.id : m.id; const t = S.assignments.find((x) => x.id === tid); if (!t) return;
+        const old = t.log.slice(); t.log = t.log.filter((x) => x.id !== v); if (m.kind === 'edit') m.log = JSON.parse(JSON.stringify(t.log));
+        commit({ noRender: false }); renderSheet(); toast('Note removed', () => { t.log = old; if (ui.sheet && ui.sheet.kind === 'edit') ui.sheet.log = JSON.parse(JSON.stringify(old)); commit(); renderSheet(); }); break;
+      }
+      case 'addnoteedit': openSheet({ kind: 'note', id: m.id, draft: '' }); break;
       case 'toggleturned': S.settings.showTurnedIn = !S.settings.showTurnedIn; commit(); break;
       case 'rename': renameUser(); break;
       case 'ob': obAction(v); break;
@@ -1964,6 +2057,8 @@
   document.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || !S || ui.sheet || ui.reorder) return;
     if (e.target.closest('button, a, input, select, textarea, .dd')) return;
+    const hd = e.target.closest('[data-hold]');
+    if (hd && !e.target.closest('[data-row], .row[data-a="edit"]')) { lp = { id: null, x: e.clientX, y: e.clientY, t: setTimeout(() => { ui.swallowClick = true; openHoldMenu(hd.dataset.hold, lp.x, lp.y); lp = null; }, 480) }; return; }
     const ac = e.target.closest('[data-acct]');
     if (ac) { lp = { id: null, x: e.clientX, y: e.clientY, t: setTimeout(() => { ui.swallowClick = true; openAcctMenu(ac, lp.x, lp.y); lp = null; }, 480) }; return; }
     const id = ctxTarget(e.target); if (!id) return;
@@ -1975,6 +2070,7 @@
   document.addEventListener('contextmenu', (e) => {
     if (!S || ui.sheet) return;
     const ac = e.target.closest('[data-acct]'); if (ac) { e.preventDefault(); openAcctMenu(ac, e.clientX, e.clientY); return; }
+    const hd = e.target.closest('[data-hold]'); if (hd) { e.preventDefault(); openHoldMenu(hd.dataset.hold, e.clientX, e.clientY); return; }
     const id = ctxTarget(e.target); if (!id) return;
     e.preventDefault(); openContext(id, e.clientX, e.clientY);
   });
