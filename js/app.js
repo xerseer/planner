@@ -40,17 +40,18 @@
     { k: 'sand', n: 'Sand', l: ['#F3EAD8', '#FFF9EC', '#1F7A78'], d: ['#1A1712', '#24201A', '#5CC8C2'] }
   ];
   const BUILTIN_VIEWS = [
-    { id: 'main', name: 'Everything but tracking', f: { prog: 'nottracking' } },
+    { id: 'main', name: 'Active', f: { prog: 'nottracking' } },
     { id: 'active', name: 'To do', f: { prog: 'active' } },
-    { id: 'turnin', name: 'Ready to turn in', f: { prog: 'done', turned: 'no' } },
-    { id: 'waiting', name: 'Waiting', f: { prog: 'waiting' } },
+    { id: 'turnin', name: 'To turn in', f: { prog: 'done', turned: 'no' } },
     { id: 'late', name: 'Late', f: { due: 'late' } },
-    { id: 'all', name: 'Everything', f: {} }
+    { id: 'all', name: 'All', f: { prog: 'any' } }
   ];
   const FILTER_KEYS = ['cls', 'prog', 'type', 'turned', 'due', 'event'];
   const FILTER_NAMES = { cls: 'Class', prog: 'Progress', type: 'Type', turned: 'Turned in', due: 'Due', event: 'Event' };
   const DUE_OPTS = [{ k: 'late', n: 'Late' }, { k: 'week', n: 'Next 7 days' }, { k: '14', n: 'Next 14 days' }, { k: 'has', n: 'Has a due date' }, { k: 'none', n: 'No due date' }];
   const SORTS = [{ k: 'priority', n: 'Priority' }, { k: 'due', n: 'Due date' }, { k: 'class', n: 'Class' }];
+  const CLASS_HUES = ['blue', 'green', 'orange', 'purple', 'teal', 'magenta', 'yellow', 'red'];
+  const U = () => (S && S.settings.ui) || {};
   const EMPTY_FILTER = { q: '', cls: '', prog: '', type: '', turned: '', due: '', event: '', sort: 'priority' };
   const progOf = (k) => PROG.find((x) => x.k === k) || PROG[0];
   const turnOf = (k) => TURN.find((x) => x.k === k) || TURN[0];
@@ -101,6 +102,7 @@
     arrowR: svg('<path d="M5 12h14M13 6l6 6-6 6"/>', 18),
     arrowL: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>', 18),
     chevDown: svg('<path d="M6 9l6 6 6-6"/>', 16),
+    eye: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 16),
     sort: svg('<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>', 16),
     undo: svg('<path d="M9 14l-5-5 5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 16),
@@ -165,7 +167,8 @@
       if (a.order == null) a.order = i + 1;
     });
     s.presets.forEach((p) => { p.types = mt(p.types); p.progress = OLD_PROG[p.progress] || p.progress || 'todo'; p.classIds = p.classIds || []; p.fields = p.fields || []; });
-    s.periods.forEach((p) => { if (!p.day) p.day = 'every'; });
+    s.periods.forEach((p, i) => { if (!p.day) p.day = 'every'; if (!p.color) p.color = CLASS_HUES[i % CLASS_HUES.length]; });
+    s.settings.ui = Object.assign({ contrast: 'normal', textSize: 'm', density: 'roomy', classLabel: 'code', showAgo: true, showTypes: true, showHero: true, focusDash: false, reduceMotion: false }, s.settings.ui || {});
     s.views.forEach((v) => { const f = v.f || {}; if (f.prog && OLD_PROG[f.prog]) f.prog = OLD_PROG[f.prog]; if (f.prog === 'notignored') f.prog = 'nottracking'; if (f.turned && OLD_TURN[f.turned]) f.turned = OLD_TURN[f.turned]; if (f.type && OLD_TYPE[f.type]) f.type = OLD_TYPE[f.type]; });
     s.v = 2;
     return s;
@@ -281,6 +284,7 @@
     return '<div class="field"><span class="lbl">Steps</span>' + (m.subtasks || []).map((x, i) => '<div class="step-edit"><button type="button" class="step-box ' + (x.done ? 'done' : '') + '" data-a="sheetsub" data-v="' + i + '" aria-label="Done">' + (x.done ? I.check : '') + '</button><input class="inp" data-m="subtasks.' + i + '.title" value="' + esc(x.title) + '" placeholder="Step ' + (i + 1) + '"><button type="button" class="icon-btn" data-a="delsub" data-v="' + i + '" aria-label="Remove step">' + I.x + '</button></div>').join('') +
       '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addsub">' + I.plus + 'Add step</button></div>';
   }
+  const uiSwitch = (key, label) => '<button type="button" class="switch-row" data-a="uitoggle" data-v="' + key + '" role="switch" aria-checked="' + !!U()[key] + '"><span class="switch ' + (U()[key] ? 'on' : '') + '"><span></span></span>' + label + '</button>';
   const switchHtml = (on, label) => '<button type="button" class="switch-row" data-a="toggleturned" role="switch" aria-checked="' + on + '"><span class="switch ' + (on ? 'on' : '') + '"><span></span></span>' + label + '</button>';
   function buildDesc(pr, vals) {
     if (!pr) return '';
@@ -346,6 +350,12 @@
     const mode = currentMode();
     document.documentElement.dataset.theme = THEMES.find((t) => t.k === th) ? th : 'default';
     document.documentElement.dataset.mode = mode;
+    const u = U();
+    document.documentElement.dataset.contrast = u.contrast || 'normal';
+    document.documentElement.dataset.density = u.density || 'roomy';
+    document.documentElement.dataset.motion = u.reduceMotion ? 'reduce' : 'full';
+    document.documentElement.dataset.types = u.showTypes === false ? 'hide' : 'show';
+    document.documentElement.style.setProperty('--zoom', { s: 0.92, m: 1, l: 1.1, xl: 1.22 }[u.textSize || 'm'] || 1);
     localStorage.setItem('planner:theme', th);
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
     const m = $('meta[name=theme-color]'); if (m && bg) m.setAttribute('content', bg);
@@ -380,6 +390,7 @@
   // ---------- Pieces ----------
   function classPill(id) {
     const p = period(id);
+    if (U().classLabel === 'name') return p ? '<span class="cname" style="color:var(--h-' + (p.color || 'blue') + '-fg)" title="' + esc(p.code) + '">' + esc(p.short || p.name) + '</span>' : '<span class="cname muted">No class</span>';
     if (!p) return '<span class="pill blk">—</span>';
     const cls = isAB() && p.day !== 'every' ? (p.day === 'red' ? 'red' : 'blk') : 'h-blue';
     return '<span class="pill ' + cls + '" title="' + esc(p.name) + '">' + esc(p.code) + '</span>';
@@ -410,7 +421,7 @@
   function sideClasses() {
     const t = dayType(today());
     const grp = (label, ps, isToday) => !ps.length ? '' : '<div class="nav-head"><span>' + label + '</span>' + (isToday ? '<span style="color:var(--accent)">Today</span>' : '') + '</div>' +
-      ps.map((p) => '<a class="nav" href="#/work" data-a="filterclass" data-id="' + p.id + '">' + classPill(p.id) + esc(p.name) + '</a>').join('');
+      ps.map((p) => '<a class="nav" href="#/work" data-a="filterclass" data-id="' + p.id + '">' + (U().classLabel === 'name' ? '<span class="cdot" style="background:var(--h-' + (p.color || 'blue') + '-fg)"></span>' : classPill(p.id)) + esc(p.name) + '</a>').join('');
     if (!isAB()) return grp('Classes', sortedPeriods(), false);
     return grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), t === 'red') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), t === 'black') + grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), false);
   }
@@ -460,19 +471,26 @@
 
     const stat = (k, v, view, warn, icon) => '<a class="stat" href="#/work" data-a="view" data-v="' + view + '"><div class="k" style="display:flex;gap:6px;align-items:center">' + I[icon] + k + '</div><div class="v"' + (warn ? ' style="color:var(--warn)"' : '') + '>' + v + '</div></a>';
     const soonRows = late.map((a) => taskRow(a)).concat(soon.map((a) => taskRow(a)));
-    const nextRows = queue.slice(0, 5).map((a, i) => '<div class="row clickable" data-a="edit" data-id="' + a.id + '"><div class="num ' + (i === 0 ? 'first' : '') + '">' + (i + 1) + '</div><div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(className(a.classId)) + ' · ' + esc(progOf(a.progress).n) + (a.due ? ' · due ' + esc(fmtShort(a.due)) : '') + '</div></div>' +
+    const heroId = U().showHero ? (queue[0] || late[0] || soon.find((x) => x.progress !== 'done') || {}).id : null;
+    const nextRows = queue.filter((x) => x.id !== heroId).slice(0, 5).map((a, i) => '<div class="row clickable" data-a="edit" data-id="' + a.id + '"><div class="num ' + (i === 0 ? 'first' : '') + '">' + (i + 1) + '</div><div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(className(a.classId)) + ' · ' + esc(progOf(a.progress).n) + (a.due ? ' · due ' + esc(fmtShort(a.due)) : '') + '</div></div>' +
       (a.progress === 'doing' ? '<button class="btn sm" data-a="setprog" data-id="' + a.id + '" data-v="done">' + I.check + 'Done</button>' : '<button class="btn sm" data-a="setprog" data-id="' + a.id + '" data-v="doing" title="Start">' + I.play + 'Start</button>') + '</div>');
     const evRows = evs.map(eventRow);
+    const heroTask = queue[0] || late[0] || soon.find((a) => a.progress !== 'done') || null;
+    const hero = !U().showHero || !heroTask ? '' : '<section class="hero" data-row="' + heroTask.id + '"><div class="hero-k">' + I.sparkle + 'Do this next</div>' +
+      '<div class="hero-t clickable" data-a="edit" data-id="' + heroTask.id + '">' + esc(heroTask.description) + '</div>' +
+      '<div class="hero-m">' + classPill(heroTask.classId) + (heroTask.due ? '<span class="due ' + dueClass(heroTask) + '">' + (isLate(heroTask) ? dueLabel(heroTask.due) : 'Due ' + (['Today', 'Tomorrow'].includes(dueLabel(heroTask.due)) ? dueLabel(heroTask.due).toLowerCase() : dueLabel(heroTask.due))) + '</span>' : '') + (heroTask.subtasks.length ? '<span class="muted small">' + stepCount(heroTask) + '</span>' : '') + '</div>' +
+      '<div class="hero-b">' + (heroTask.progress === 'doing' ? '<button class="btn primary" data-a="setprog" data-id="' + heroTask.id + '" data-v="done">' + I.check + 'Finish</button>' : '<button class="btn primary" data-a="setprog" data-id="' + heroTask.id + '" data-v="doing">' + I.play + 'Start</button>') +
+      '<button class="btn ghost" data-a="skiphero" data-id="' + heroTask.id + '">Not now</button></div></section>';
     const readyRows = ready.slice(0, 6).map((a) => taskRow(a, '<button class="btn sm" data-a="turnin" data-id="' + a.id + '">' + I.send + 'Turned in</button>'));
     const waitRows = waiting.slice(0, 6).map((a) => taskRow(a, '<span class="due na">' + (a.due ? dueLabel(a.due) : '') + '</span>'));
 
     return '<header class="head"><div><div class="muted">' + esc(fmtLong(t)) + '</div><h1>' + title + ' ' + badges + '</h1>' + swap + '</div>' +
       '<div class="actions"><button class="btn" data-a="addevent">' + I.cal + 'Event</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' + banner +
-      '<div class="stats">' + stat('Late', late.length, 'late', late.length, 'alert') + stat('Due this week', soon.length, 'active', 0, 'clock') + stat('To turn in', ready.length, 'turnin', ready.length, 'send') + '</div>' +
+      hero + (U().focusDash ? '' : '<div class="stats">' + stat('Late', late.length, 'late', late.length, 'alert') + stat('Due this week', soon.length, 'active', 0, 'clock') + stat('To turn in', ready.length, 'turnin', ready.length, 'send') + '</div>') +
       '<div class="grid3">' +
       '<section class="card">' + cardHead('clock', 'Due soon', '<a href="#/timeline">Timeline</a>') + (soonRows.join('') || '<div class="empty">Nothing due in the next week.</div>') + '</section>' +
       '<section class="card">' + cardHead('list', 'Next up', '<a href="#/work" data-a="view" data-v="active">All</a>') + (nextRows.join('') || '<div class="empty">Nothing lined up. Set a task to <b>Up next</b> and it shows here.</div>') + '</section>' +
-      '<section class="card">' + cardHead('cal', 'Upcoming events', '<a href="#/events">All</a>') + (evRows.join('') || '<div class="empty">No events yet. Add tests, quizzes, half days and days off.</div>') + '</section>' +
+      (U().focusDash ? '' : '<section class="card">' + cardHead('cal', 'Upcoming events', '<a href="#/events">All</a>') + (evRows.join('') || '<div class="empty">No events yet. Add tests, quizzes, half days and days off.</div>') + '</section>') +
       (ready.length ? '<section class="card">' + cardHead('send', 'Ready to turn in') + readyRows.join('') + '</section>' : '') +
       '</div>';
   }
@@ -494,7 +512,7 @@
   function pageTimeline() {
     const t = today();
     const late = S.assignments.filter(isLate).sort((a, b) => a.due.localeCompare(b.due));
-    const item = (a) => '<div class="tl-item" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) + '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div>' + (a.assigned ? '<div class="row-sub">' + esc(agoLabel(a.assigned)) + '</div>' : '') + '</div>' + dd('prog', 'task:' + a.id, a.progress) + '</div>';
+    const item = (a) => '<div class="tl-item" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) + '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div>' + (a.assigned && U().showAgo ? '<div class="row-sub">' + esc(agoLabel(a.assigned)) + '</div>' : '') + '</div>' + dd('prog', 'task:' + a.id, a.progress) + '</div>';
     const evItem = (e) => '<div class="tl-item ev" data-a="editevent" data-id="' + e.id + '"><span class="ico">' + evIcon(e.type) + '</span><div class="row-main"><div class="row-title">' + esc(e.title) + '</div><div class="row-sub">' + esc((e.classId ? className(e.classId) + ' · ' : '') + e.type + (e.time ? ' · ' + e.time : '')) + '</div></div>' + (e.classId ? classPill(e.classId) : '') + '</div>';
     let html = '';
     if (late.length) html += '<div class="tl-day"><div class="tl-date"><span class="dn" style="color:var(--danger)">Late</span><span class="rel">' + late.length + ' item' + (late.length > 1 ? 's' : '') + '</span></div><div class="tl-items">' + late.map(item).join('') + '</div></div>';
@@ -557,8 +575,8 @@
     const rows = list.map((a) => '<div class="tr ' + (a.progress === 'tracking' ? 'dim' : '') + '" data-row="' + a.id + '"' + (drag ? ' draggable="true"' : '') + '>' +
       '<div class="c-handle handle">' + (drag ? I.grip : '') + '</div><div class="c-num muted small">' + a.order + '</div>' +
       '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
-      '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span></div>' +
-      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([agoLabel(a.assigned), a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + (U().classLabel === 'name' ? '' : '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span>') + '</div>' +
+      '<div class="c-desc"><div class="clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc([U().showAgo ? agoLabel(a.assigned) : '', a.eventId && event(a.eventId) ? 'for ' + event(a.eventId).title : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       (a.subtasks.length ? '<button type="button" class="steps-toggle ' + (ui.openSteps[a.id] ? 'open' : '') + '" data-a="togglesteps" data-id="' + a.id + '">' + I.list + stepCount(a) + '<span class="caret">' + I.caret + '</span></button>' + (ui.openSteps[a.id] ? stepsList(a) : '') : '') + '</div>' +
       '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
       '<div class="c-turn ' + ((a.progress === 'done' && a.turnedIn === 'no') || a.turnedIn === 'yes' ? 'show' : '') + '" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">' + (a.turnedIn === 'na' && a.progress !== 'done' ? '<span class="muted small" style="padding-left:4px">—</span>' : dd('turn', 'task:' + a.id, a.turnedIn)) + (a.grade ? '<span class="pill h-blue" title="Grade">' + esc(a.grade) + '</span>' : '') + '</div>' +
@@ -635,6 +653,12 @@
     return '<header class="head"><h1>Settings</h1></header>' +
       '<section class="card">' + cardHead('sparkle', 'Look') + '<div class="field"><span class="lbl">Light or dark</span><div class="seg">' + segBtn(mode === 'light', 'setmode', 'light', I.sun + 'Light') + segBtn(mode === 'dark', 'setmode', 'dark', I.moon + 'Dark') + '</div></div>' +
       '<div class="field"><span class="lbl">Theme</span><div class="theme-grid">' + themes + '</div></div></section>' +
+      '<section class="card">' + cardHead('eye', 'Display') +
+      '<div class="field"><span class="lbl">Contrast</span><div class="seg">' + segBtn(U().contrast !== 'high', 'uiset', 'contrast|normal', 'Normal') + segBtn(U().contrast === 'high', 'uiset', 'contrast|high', 'High contrast') + '</div></div>' +
+      '<div class="field"><span class="lbl">Text size</span><div class="seg">' + [['s', 'Small'], ['m', 'Medium'], ['l', 'Large'], ['xl', 'Extra large']].map((o) => segBtn(U().textSize === o[0], 'uiset', 'textSize|' + o[0], o[1])).join('') + '</div></div>' +
+      '<div class="field"><span class="lbl">Spacing</span><div class="seg">' + segBtn(U().density !== 'compact', 'uiset', 'density|roomy', 'Roomy') + segBtn(U().density === 'compact', 'uiset', 'density|compact', 'Compact') + '</div></div>' +
+      '<div class="field"><span class="lbl">Show classes as</span><div class="seg">' + segBtn(U().classLabel !== 'name', 'uiset', 'classLabel|code', 'Period tag (R2)') + segBtn(U().classLabel === 'name', 'uiset', 'classLabel|name', 'Colored name') + '</div><div class="help">Change a class color in Classes, then Edit.</div></div>' +
+      '<div class="toggles">' + uiSwitch('showHero', '"Do this next" card on Home') + uiSwitch('focusDash', 'Focus mode: Home shows only the essentials') + uiSwitch('showAgo', 'Show "assigned … ago"') + uiSwitch('showTypes', 'Show type tags in All work') + uiSwitch('reduceMotion', 'Reduce motion') + '</div></section>' +
       '<section class="card">' + cardHead('cal', 'Schedule') + schedule + '</section>' +
       '<section class="card">' + cardHead('user', 'Account') + '<div>Signed in as <b>' + esc(user) + '</b> · ' + (P.store.mode === 'firebase' ? 'synced across your devices' : 'saved on this device only') + '</div>' +
       '<div class="muted small">' + (pinHash ? 'This account has a PIN.' : 'No PIN. Anyone who types this username can open it.') + '</div>' +
@@ -745,7 +769,7 @@
   function saveObRows() {
     if (!ui.ob || !ui.ob.rows) return;
     const keep = ui.ob.rows.filter((r) => r.name.trim() && r.code.trim());
-    S.periods = keep.map((r) => ({ id: r.id || uid(), code: r.code.trim().toUpperCase(), name: r.name.trim(), short: (r.short || '').trim() || r.name.trim(), day: isAB() ? r.day : 'every' }));
+    S.periods = keep.map((r, i) => ({ color: r.color || CLASS_HUES[i % CLASS_HUES.length], id: r.id || uid(), code: r.code.trim().toUpperCase(), name: r.name.trim(), short: (r.short || '').trim() || r.name.trim(), day: isAB() ? r.day : 'every' }));
   }
   function obAction(v) {
     if (!ui.ob) ui.ob = { step: 0, rows: null };
@@ -902,6 +926,7 @@
       '<div class="two"><label class="field"><span class="lbl">Period code</span><input class="inp" data-m="code" value="' + esc(m.code) + '" placeholder="' + (isAB() ? 'R1' : 'P1') + '" data-focus></label>' +
       '<label class="field"><span class="lbl">Short name</span><input class="inp" data-m="short" value="' + esc(m.short) + '" placeholder="Alg 2"></label></div>' +
       '<label class="field"><span class="lbl">Class name</span><input class="inp" data-m="name" value="' + esc(m.name) + '" placeholder="Algebra 2"></label>' +
+      '<div class="field"><span class="lbl">Color</span><div class="swatches">' + CLASS_HUES.map((h) => '<button type="button" class="sw ' + (m.color === h ? 'on' : '') + '" data-a="set" data-k="color" data-v="' + h + '" style="background:var(--h-' + h + '-fg)" aria-label="' + h + '"></button>').join('') + '</div></div>' +
       '<div class="sheet-foot">' + (m.isNew ? '' : '<button class="btn danger" data-a="delperiod">' + I.trash + 'Delete</button>') + '<button class="btn primary" data-a="saveperiod">' + I.save + 'Save</button></div>';
   }
 
@@ -1220,11 +1245,11 @@
       }
 
       // periods
-      case 'addperiod': openSheet({ kind: 'period', isNew: true, id: null, code: '', day: isAB() ? 'red' : 'every', name: '', short: '' }); break;
+      case 'addperiod': openSheet({ kind: 'period', isNew: true, id: null, code: '', day: isAB() ? 'red' : 'every', name: '', short: '', color: CLASS_HUES[S.periods.length % CLASS_HUES.length] }); break;
       case 'editperiod': { const p = period(id); openSheet(Object.assign({ kind: 'period' }, p)); break; }
       case 'saveperiod': {
         if (!m.code.trim() || !m.name.trim()) { toast('Fill in the code and class name.'); return; }
-        const rec = { id: m.id || uid(), code: m.code.trim().toUpperCase(), day: isAB() ? m.day : (m.day || 'every'), name: m.name.trim(), short: (m.short || '').trim() || m.name.trim() };
+        const rec = { id: m.id || uid(), code: m.code.trim().toUpperCase(), day: isAB() ? m.day : (m.day || 'every'), color: m.color || CLASS_HUES[S.periods.length % CLASS_HUES.length], name: m.name.trim(), short: (m.short || '').trim() || m.name.trim() };
         const i = S.periods.findIndex((x) => x.id === rec.id); if (i >= 0) S.periods[i] = rec; else S.periods.push(rec);
         commit(); closeSheet(); break;
       }
@@ -1265,6 +1290,9 @@
       case 'sheetsub': m.subtasks[+v].done = !m.subtasks[+v].done; renderSheet(); break;
       case 'addsub': m.subtasks = m.subtasks || []; m.subtasks.push({ title: '', done: false }); renderSheet(); { const ins = document.querySelectorAll('#sheet-root [data-m^="subtasks."]'); if (ins.length && window.innerWidth > 760) ins[ins.length - 1].focus(); } break;
       case 'delsub': m.subtasks.splice(+v, 1); renderSheet(); break;
+      case 'uitoggle': U()[v] = !U()[v]; applyTheme(); commit(); break;
+      case 'uiset': { const [k, val] = v.split('|'); U()[k] = val; applyTheme(); commit(); break; }
+      case 'skiphero': { const t = S.assignments.find((x) => x.id === id); if (t) { const prev = { progress: t.progress, order: t.order }; if (t.progress === 'doing') t.progress = 'next'; moveTask(id, 'bottom'); toast('Moved down the list', () => { t.progress = prev.progress; t.order = prev.order - 0.5; S.assignments.sort((a, b) => a.order - b.order).forEach((x, i) => (x.order = i + 1)); commit(); }); } break; }
       case 'toggleturned': S.settings.showTurnedIn = !S.settings.showTurnedIn; commit(); break;
       case 'rename': renameUser(); break;
       case 'ob': obAction(v); break;
