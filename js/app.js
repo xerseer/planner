@@ -1001,13 +1001,16 @@
     if (mn.kind === 'ctx') {
       const a = S.assignments.find((x) => x.id === mn.target.slice(5)); if (!a) return { items: [] };
       const it = (v, icon, label, cls) => ({ v, label: '<span class="ctx-i ' + (cls || '') + '">' + I[icon] + esc(label) + '</span>', plain: true });
+      const sep = { sep: true };
       const items = [];
-      if (a.progress !== 'done') { items.push(a.progress === 'doing' ? it('c-next', 'undo', 'Stop working on it') : it('c-doing', 'play', 'Start')); items.push(it('c-done', 'check', 'Finish')); }
-      else items.push(it('c-undone', 'undo', 'Mark not done'));
-      if (a.turnedIn === 'yes') items.push(it('c-unturn', 'undo', 'Mark not turned in'));
-      else items.push(it('c-turn', 'send', 'Turn in'));
+      // group 1: working state
+      if (a.progress !== 'done') items.push(a.progress === 'doing' ? it('c-next', 'undo', 'Stop working on it') : it('c-doing', 'play', 'Start'));
       if (a.progress !== 'waiting') items.push(it('c-wait', 'inbox', 'Waiting on something'));
-      items.push(it('c-top', 'top', 'Move to top'), it('c-edit', 'pencil', 'Edit'), it('c-dup', 'plus', 'Duplicate'), it('c-del', 'trash', 'Delete', 'danger'));
+      if (items.length) items.push(sep);
+      // group 2: finish / turn in
+      items.push(a.progress !== 'done' ? it('c-done', 'check', 'Finish') : it('c-undone', 'undo', 'Mark not done'));
+      items.push(a.turnedIn === 'yes' ? it('c-unturn', 'undo', 'Mark not turned in') : it('c-turn', 'send', 'Turn in'));
+      items.push(sep, it('c-top', 'top', 'Move to top'), it('c-edit', 'pencil', 'Edit'), sep, it('c-dup', 'plus', 'Duplicate', 'blue'), it('c-del', 'trash', 'Delete', 'danger'));
       return { head: a.description, items };
     }
     return { items: [] };
@@ -1017,7 +1020,7 @@
     if (!root) { root = document.createElement('div'); root.id = 'menu-root'; document.body.appendChild(root); }
     const mn = ui.menu; if (!mn) { root.innerHTML = ''; return; }
     const md = menuModel(mn);
-    root.innerHTML = '<div class="menu ' + (mn.kind === 'ctx' ? 'ctx' : '') + '" role="menu">' + (md.head ? '<div class="mh">' + esc(md.head) + '</div>' : '') + md.items.map((o) =>
+    root.innerHTML = '<div class="menu ' + (mn.kind === 'ctx' ? 'ctx' : '') + '" role="menu">' + (md.head ? '<div class="mh">' + esc(md.head) + '</div>' : '') + md.items.map((o) => o.sep ? '<div class="msep" role="separator"></div>' :
       '<button class="mi" role="menuitem" data-a="pick" data-v="' + esc(o.v) + '">' + (o.plain ? '' : '<span class="ck">' + (o.on ? I.check : '') + '</span>') + '<span class="mi-t"><span>' + o.label + '</span>' + (o.d ? '<span class="mi-d">' + esc(o.d) + '</span>' : '') + '</span></button>').join('') +
       (md.multi ? '<button class="mi" data-a="menuclose" style="justify-content:center;font-weight:600;color:var(--accent)">Done</button>' : '') + '</div>';
     const el = root.firstChild, r = mn.rect, vw = window.innerWidth, vh = window.innerHeight;
