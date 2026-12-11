@@ -327,6 +327,11 @@
     localStorage.setItem('planner:theme', th);
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
     const m = $('meta[name=theme-color]'); if (m && bg) m.setAttribute('content', bg);
+    // tab icon follows the theme too
+    const cs = getComputedStyle(document.documentElement);
+    const ic = cs.getPropertyValue('--accent-soft').trim(), fg = cs.getPropertyValue('--accent').trim();
+    const svgIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="' + (mode === 'dark' ? bg : fg) + '"/><rect x="16" y="16" width="32" height="32" rx="8" fill="none" stroke="' + (mode === 'dark' ? fg : '#fff') + '" stroke-width="4.5"/><path d="M24.5 32.5l5.5 5.5 10-11" fill="none" stroke="' + (mode === 'dark' ? fg : '#fff') + '" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const li = $('link[rel=icon]'); if (li && fg) li.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(svgIcon));
     const tg = $('#mode-toggle');
     if (tg) { tg.innerHTML = mode === 'dark' ? I.sun : I.moon; tg.setAttribute('aria-label', mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'); tg.title = tg.getAttribute('aria-label'); }
   }
