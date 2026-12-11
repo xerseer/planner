@@ -1,0 +1,1079 @@
+(function () {
+  const P = window.P;
+
+  // ---------- Vocabulary ----------
+  const PROG = [
+    { k: 'todo', n: 'Not started', h: 'none', d: "Haven't started yet" },
+    { k: 'next', n: 'Up next', h: 'yellow', d: 'Lined up to do soon' },
+    { k: 'doing', n: 'In progress', h: 'blue', d: 'Working on it now' },
+    { k: 'done', n: 'Done', h: 'green', d: 'Finished (may still need turning in)' },
+    { k: 'waiting', n: 'Waiting', h: 'purple', d: 'Do it once I get the book or packet, or see the teacher' },
+    { k: 'tracking', n: 'Just tracking', h: 'gray', d: "Doesn't matter much, but keep it on the list" }
+  ];
+  const TURN = [
+    { k: 'no', n: 'Not turned in', h: 'red', d: 'Still needs to be handed in' },
+    { k: 'yes', n: 'Turned in', h: 'green', d: 'Handed in' },
+    { k: 'na', n: 'Nothing to turn in', h: 'gray', d: 'Study, talking to a teacher, and so on' }
+  ];
+  const TYPES = [
+    { k: 'homework', n: 'Homework', h: 'teal' },
+    { k: 'study', n: 'Study', h: 'blue' },
+    { k: 'project', n: 'Project', h: 'orange' },
+    { k: 'retake', n: 'Retake', h: 'magenta' },
+    { k: 'makeup', n: 'Make-up', h: 'green' },
+    { k: 'talk', n: 'Talk to teacher', h: 'yellow' },
+    { k: 'maybe', n: 'Maybe', h: 'purple', d: 'Might not actually be required' }
+  ];
+  const CYCLE = ['todo', 'next', 'doing', 'done'];
+  const EVENT_TYPES = [
+    { k: 'Test', i: 'flag' }, { k: 'Quiz', i: 'flag' }, { k: 'Project due', i: 'flag' },
+    { k: 'Half day', i: 'half' }, { k: 'No school', i: 'off' }, { k: 'Other', i: 'cal' }
+  ];
+  const OLD_PROG = { Unstarted: 'todo', Queued: 'next', Doing: 'doing', Finished: 'done', 'Beyond scope': 'waiting', Ignored: 'tracking' };
+  const OLD_TURN = { No: 'no', Yes: 'yes', 'Not Assigned': 'na' };
+  const OLD_TYPE = { Work: 'homework', Study: 'study', Project: 'project', Retake: 'retake', 'Make-up': 'makeup', Discuss: 'talk', Maybe: 'maybe' };
+  const THEMES = [
+    { k: 'default', n: 'Default', l: ['#F4F5F7', '#FFFFFF', '#1D4ED8'], d: ['#0F1115', '#171A21', '#8AB4FF'] },
+    { k: 'forest', n: 'Forest', l: ['#E4EFE2', '#F6FBF4', '#1E7A3C'], d: ['#0D1711', '#142219', '#5FD38A'] },
+    { k: 'coffee', n: 'Coffee', l: ['#F3ECE4', '#FFFBF6', '#7A4A2B'], d: ['#17110D', '#211913', '#D9A066'] },
+    { k: 'paper', n: 'Paper', l: ['#F7F3E8', '#FFFDF6', '#2B4C8C'], d: ['#1A1C22', '#22252D', '#9DB7F0'] },
+    { k: 'sand', n: 'Sand', l: ['#F3EAD8', '#FFF9EC', '#1F7A78'], d: ['#1A1712', '#24201A', '#5CC8C2'] }
+  ];
+  const BUILTIN_VIEWS = [
+    { id: 'main', name: 'Everything but tracking', f: { prog: 'nottracking' } },
+    { id: 'active', name: 'To do', f: { prog: 'active' } },
+    { id: 'turnin', name: 'Ready to turn in', f: { prog: 'done', turned: 'no' } },
+    { id: 'waiting', name: 'Waiting', f: { prog: 'waiting' } },
+    { id: 'late', name: 'Late', f: { due: 'late' } },
+    { id: 'all', name: 'Everything', f: {} }
+  ];
+  const EMPTY_FILTER = { q: '', cls: '', prog: '', type: '', turned: '', due: '', event: '', sort: 'priority' };
+  const progOf = (k) => PROG.find((x) => x.k === k) || PROG[0];
+  const turnOf = (k) => TURN.find((x) => x.k === k) || TURN[0];
+  const typeOf = (k) => TYPES.find((x) => x.k === k) || { k, n: k, h: 'gray' };
+
+  // ---------- Icons ----------
+  const svg = (d, s) => '<svg width="' + (s || 20) + '" height="' + (s || 20) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const I = {
+    plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    plusBig: svg('<path d="M12 5v14M5 12h14"/>', 26),
+    x: svg('<path d="M6 6l12 12M18 6L6 18"/>', 18),
+    home: svg('<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>'),
+    list: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>'),
+    cal: svg('<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+    timeline: svg('<path d="M12 3v18"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="17" r="2"/><path d="M14 7h6M4 17h6"/>'),
+    book: svg('<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7"/>'),
+    preset: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+    gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+    more: svg('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    moon: svg('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+    grip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+    check: svg('<path d="M5 12l5 5 9-10"/>', 18),
+    play: svg('<path d="M7 4l12 8-12 8z"/>', 16),
+    caret: svg('<path d="M6 9l6 6 6-6"/>', 14),
+    clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    alert: svg('<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/>'),
+    flag: svg('<path d="M5 21V4h11l-1.5 4L16 12H5"/>'),
+    half: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'),
+    off: svg('<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>'),
+    inbox: svg('<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>'),
+    send: svg('<path d="M4 12l16-8-6 16-2-6z"/>'),
+    dl: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+    ul: svg('<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>'),
+    user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+    sparkle: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>')
+  };
+  const evIcon = (t) => I[(EVENT_TYPES.find((x) => x.k === t) || { i: 'cal' }).i];
+
+  // ---------- Helpers ----------
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+  const pad = (n) => String(n).padStart(2, '0');
+  const ds = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const pd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const today = () => ds(new Date());
+  const addDays = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return ds(d); };
+  const diff = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const fmtShort = (s) => (s ? DOW[pd(s).getDay()] + ' ' + pd(s).getDate() : 'No date');
+  const fmtMed = (s) => (s ? DOW[pd(s).getDay()] + ', ' + MON[pd(s).getMonth()] + ' ' + pd(s).getDate() : 'No date');
+  const fmtLong = (s) => DOWL[pd(s).getDay()] + ', ' + MONL[pd(s).getMonth()] + ' ' + pd(s).getDate();
+  const flip = (d) => (d === 'red' ? 'black' : 'red');
+  const dayName = (d) => (d === 'red' ? 'Red' : 'Black');
+
+  // ---------- State ----------
+  let S = null, user = null, pinHash = null, unsub = null, saveTimer = null;
+  const ui = { sheet: null, menu: null, work: Object.assign({}, EMPTY_FILTER, { prog: 'nottracking' }), workView: 'main', loginMsg: '', pendingNew: null, dragId: null, showFilters: false, tlDays: 28 };
+
+  const period = (id) => S.periods.find((p) => p.id === id);
+  const preset = (id) => S.presets.find((p) => p.id === id);
+  const event = (id) => S.events.find((e) => e.id === id);
+  const isAB = () => S.settings.schedule.mode === 'ab';
+  const sortedPeriods = () => S.periods.slice().sort((a, b) => {
+    if (isAB() && a.day !== b.day) return a.day === 'red' ? -1 : 1;
+    return a.code.localeCompare(b.code, undefined, { numeric: true });
+  });
+
+  function migrate(s) {
+    const b = P.blankState();
+    s = Object.assign(b, s || {});
+    const st = Object.assign(P.blankState().settings, s.settings || {});
+    st.schedule = Object.assign(P.blankState().settings.schedule, st.schedule || {});
+    if (st.anchor && !st.schedule.anchor) { st.schedule.anchor = st.anchor; }
+    delete st.anchor;
+    if (!st.overrides) st.overrides = {};
+    if (st.theme === 'clean') st.theme = 'default';
+    if (st.theme === 'dark') { st.theme = 'default'; st.mode = st.mode || 'dark'; }
+    if (st.theme === 'espresso') { st.theme = 'coffee'; st.mode = st.mode || 'dark'; }
+    if (!THEMES.find((t) => t.k === st.theme)) st.theme = 'default';
+    s.settings = st;
+    ['periods', 'presets', 'assignments', 'events', 'views'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
+    const mt = (arr) => (arr || []).map((t) => OLD_TYPE[t] || t).filter((t, i, a) => a.indexOf(t) === i);
+    s.assignments.forEach((a, i) => {
+      a.types = mt(a.types); a.fields = a.fields || {};
+      a.progress = OLD_PROG[a.progress] || a.progress || 'todo';
+      a.turnedIn = OLD_TURN[a.turnedIn] || a.turnedIn || 'no';
+      if (a.order == null) a.order = i + 1;
+    });
+    s.presets.forEach((p) => { p.types = mt(p.types); p.progress = OLD_PROG[p.progress] || p.progress || 'todo'; p.classIds = p.classIds || []; p.fields = p.fields || []; });
+    s.periods.forEach((p) => { if (!p.day) p.day = 'every'; });
+    s.views.forEach((v) => { const f = v.f || {}; if (f.prog && OLD_PROG[f.prog]) f.prog = OLD_PROG[f.prog]; if (f.prog === 'notignored') f.prog = 'nottracking'; if (f.turned && OLD_TURN[f.turned]) f.turned = OLD_TURN[f.turned]; if (f.type && OLD_TYPE[f.type]) f.type = OLD_TYPE[f.type]; });
+    s.v = 2;
+    return s;
+  }
+
+  // ---------- School days ----------
+  const eventsOn = (s) => S.events.filter((e) => e.date === s);
+  const isNoSchool = (s) => S.events.some((e) => e.type === 'No school' && e.date === s);
+  const isHalfDay = (s) => S.events.some((e) => e.type === 'Half day' && e.date === s);
+  const isWeekend = (s) => { const d = pd(s).getDay(); return d === 0 || d === 6; };
+  const isSchoolDay = (s) => !isWeekend(s) && !isNoSchool(s);
+  function nextSchoolDay(s) { let d = s; for (let i = 0; i < 30; i++) { d = addDays(d, 1); if (isSchoolDay(d)) return d; } return addDays(s, 1); }
+  const mondayOf = (s) => addDays(s, -((pd(s).getDay() + 6) % 7));
+  function baseDayType(s) {
+    const sc = S.settings.schedule;
+    if (sc.pattern === 'daily') {
+      const a = sc.anchor; if (!a) return null;
+      const dir = s >= a.date ? 1 : -1; let cur = a.date, n = 0, g = 0;
+      while (cur !== s && g++ < 1000) { cur = addDays(cur, dir); if (isSchoolDay(cur)) n++; }
+      return n % 2 === 0 ? a.day : flip(a.day);
+    }
+    const r = sc.week[pd(s).getDay()];
+    if (r === 'red' || r === 'black') return r;
+    if (r === 'alt') {
+      if (!sc.alt) return null;
+      const n = Math.round(diff(mondayOf(sc.alt.date), mondayOf(s)) / 7);
+      return Math.abs(n) % 2 === 0 ? sc.alt.day : flip(sc.alt.day);
+    }
+    return null;
+  }
+  function dayType(s) {
+    if (!isAB() || !isSchoolDay(s)) return null;
+    return S.settings.overrides[s] || baseDayType(s);
+  }
+  function needDayInfo() {
+    if (!isAB() || !S.periods.length) return null;
+    const sc = S.settings.schedule;
+    if (sc.pattern === 'daily') { if (sc.anchor) return null; const t = today(); return { kind: 'daily', date: isSchoolDay(t) ? t : nextSchoolDay(t) }; }
+    if (sc.alt || !Object.values(sc.week).includes('alt')) return null;
+    let d = today();
+    for (let i = 0; i < 21; i++) { if (sc.week[pd(d).getDay()] === 'alt' && isSchoolDay(d)) return { kind: 'alt', date: d }; d = addDays(d, 1); }
+    return null;
+  }
+  function nextClassDate(classId, from) {
+    from = from || today();
+    const p = period(classId);
+    let first = null;
+    for (let i = 1; i <= 40; i++) {
+      const d = addDays(from, i);
+      if (!isSchoolDay(d)) continue;
+      if (!first) first = d;
+      if (!isAB() || !p || p.day === 'every') return d;
+      if (dayType(d) === p.day) return d;
+    }
+    return first;
+  }
+  function answerDay(kind, date, day) {
+    const sc = S.settings.schedule;
+    if (kind === 'alt') sc.alt = { date, day }; else sc.anchor = { date, day };
+    commit();
+    toast(fmtMed(date) + ' is a ' + dayName(day) + ' day. The app works out the rest.');
+  }
+  function dayBadge(s, big) {
+    const dt = dayType(s);
+    const parts = [];
+    if (dt) parts.push('<span class="pill ' + (dt === 'red' ? 'red' : 'blk') + '"' + (big ? ' style="font-size:13px"' : '') + '>' + dayName(dt) + ' day</span>');
+    if (isNoSchool(s)) parts.push('<span class="pill h-gray">No school</span>');
+    else if (isHalfDay(s)) parts.push('<span class="pill h-orange">Half day</span>');
+    return parts.join(' ');
+  }
+
+  // ---------- Assignment logic ----------
+  const inactive = (a) => a.progress === 'tracking' || a.progress === 'waiting';
+  const isLate = (a) => a.due && a.due < today() && a.turnedIn === 'no' && a.progress !== 'tracking';
+  const isReady = (a) => a.progress === 'done' && a.turnedIn === 'no';
+  function dueClass(a) {
+    if (!a.due) return 'na';
+    if (a.turnedIn === 'yes') return '';
+    if (isLate(a)) return 'late';
+    return diff(today(), a.due) <= 1 ? 'soon' : '';
+  }
+  function dueLabel(s) {
+    if (!s) return 'No date';
+    const n = diff(today(), s);
+    if (n < 0) return n === -1 ? 'Yesterday' : -n + 'd late';
+    if (n === 0) return 'Today';
+    if (n === 1) return 'Tomorrow';
+    return fmtShort(s);
+  }
+  function buildDesc(pr, vals) {
+    if (!pr) return '';
+    const parts = [];
+    if (pr.title) parts.push(pr.title);
+    pr.fields.forEach((f, i) => { const v = (vals[i] || '').trim(); if (v) parts.push((f.prefix ? f.prefix + ' ' : '') + v); });
+    return parts.join(' · ');
+  }
+  function resolveDue(m) {
+    if (m.due === 'next') return nextClassDate(m.classId);
+    if (m.due === 'tomorrow') return nextSchoolDay(today());
+    if (m.due === 'pick') return m.dueDate || null;
+    return null;
+  }
+  const byOrder = (a, b) => a.order - b.order;
+  function moveTask(id, how) {
+    const list = S.assignments.slice().sort(byOrder);
+    const i = list.findIndex((a) => a.id === id); if (i < 0) return;
+    const [a] = list.splice(i, 1);
+    const j = how === 'top' ? 0 : how === 'bottom' ? list.length : how === 'up' ? Math.max(0, i - 1) : Math.min(list.length, i + 1);
+    list.splice(j, 0, a); list.forEach((x, k) => (x.order = k + 1));
+    commit();
+  }
+  function dropTask(dragId, targetId) {
+    if (dragId === targetId) return;
+    const list = S.assignments.slice().sort(byOrder);
+    const i = list.findIndex((a) => a.id === dragId); const [a] = list.splice(i, 1);
+    const j = list.findIndex((x) => x.id === targetId);
+    list.splice(j, 0, a); list.forEach((x, k) => (x.order = k + 1));
+    commit();
+  }
+
+  // ---------- Save / sync ----------
+  function commit(opts) {
+    S.updatedAt = Date.now();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 350);
+    if (!(opts && opts.noRender)) render();
+  }
+  async function save() {
+    try { await P.store.save(user, { pinHash, data: S, updatedAt: S.updatedAt }); }
+    catch (e) { console.warn(e); toast('Could not sync right now. Saved on this device.'); }
+  }
+
+  // ---------- Toast ----------
+  let toastTimer = null, toastUndo = null;
+  function toast(msg, undo) {
+    const t = $('#toast');
+    toastUndo = undo || null;
+    t.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : '');
+    t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), undo ? 5000 : 3000);
+  }
+
+  // ---------- Theme ----------
+  function currentMode() {
+    const m = (S && S.settings.mode) || localStorage.getItem('planner:mode');
+    if (m === 'light' || m === 'dark') return m;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function applyTheme() {
+    const th = (S && S.settings.theme) || localStorage.getItem('planner:theme') || 'default';
+    const mode = currentMode();
+    document.documentElement.dataset.theme = THEMES.find((t) => t.k === th) ? th : 'default';
+    document.documentElement.dataset.mode = mode;
+    localStorage.setItem('planner:theme', th);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    const m = $('meta[name=theme-color]'); if (m && bg) m.setAttribute('content', bg);
+    const tg = $('#mode-toggle');
+    if (tg) { tg.innerHTML = mode === 'dark' ? I.sun : I.moon; tg.setAttribute('aria-label', mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'); tg.title = tg.getAttribute('aria-label'); }
+  }
+  function setMode(mode) {
+    localStorage.setItem('planner:mode', mode);
+    if (S) { S.settings.mode = mode; applyTheme(); commit(); } else applyTheme();
+  }
+
+  // ---------- Pieces ----------
+  function classPill(id) {
+    const p = period(id);
+    if (!p) return '<span class="pill blk">—</span>';
+    const cls = isAB() && p.day !== 'every' ? (p.day === 'red' ? 'red' : 'blk') : 'h-blue';
+    return '<span class="pill ' + cls + '" title="' + esc(p.name) + '">' + esc(p.code) + '</span>';
+  }
+  const className = (id) => (period(id) ? period(id).name : 'No class');
+  const progPill = (k) => { const p = progOf(k); return '<span class="pill h-' + p.h + '">' + esc(p.n) + '</span>'; };
+  const turnPill = (k) => { const t = turnOf(k); return '<span class="pill h-' + t.h + '">' + esc(t.n) + '</span>'; };
+  const typePills = (arr) => '<span class="tags">' + arr.map((k) => { const t = typeOf(k); return '<span class="pill h-' + t.h + '">' + esc(t.n) + '</span>'; }).join('') + '</span>';
+  // dropdown trigger: kind = prog|turn|types; target = task:<id> | sheet
+  function dd(kind, target, value, field) {
+    const inner = kind === 'prog' ? progPill(value) : kind === 'turn' ? turnPill(value) : (value.length ? typePills(value) : '<span class="pill h-none">+ type</span>');
+    if (field) return '<button type="button" class="dd-field" data-a="menu" data-kind="' + kind + '" data-target="' + target + '">' + (kind === 'types' && !value.length ? '<span class="ph">Pick types</span>' : inner) + '<span class="caret">' + I.caret + '</span></button>';
+    return '<button type="button" class="dd" data-a="menu" data-kind="' + kind + '" data-target="' + target + '" aria-label="Change ' + (kind === 'prog' ? 'progress' : kind === 'turn' ? 'turned in' : 'type') + '">' + inner + '<span class="caret">' + I.caret + '</span></button>';
+  }
+  function taskRow(a, right) {
+    const subs = [className(a.classId)];
+    return '<div class="row clickable" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) +
+      '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:3px">' + esc(subs.join(' · ')) + ' ' + dd('prog', 'task:' + a.id, a.progress) + '</div></div>' +
+      (right != null ? right : '<div class="due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div>') + '</div>';
+  }
+  const cardHead = (icon, title, link) => '<h2><span class="h2l">' + I[icon] + title + '</span>' + (link || '') + '</h2>';
+
+  // ---------- Layout ----------
+  const MAIN_ROUTES = [['dashboard', 'Dashboard', 'home'], ['timeline', 'Timeline', 'timeline'], ['work', 'All work', 'list'], ['events', 'Events', 'cal'], ['classes', 'Classes', 'book'], ['presets', 'Presets', 'preset'], ['settings', 'Settings', 'gear']];
+  function sideClasses() {
+    const t = dayType(today());
+    const grp = (label, ps, isToday) => !ps.length ? '' : '<div class="nav-head"><span>' + label + '</span>' + (isToday ? '<span style="color:var(--accent)">Today</span>' : '') + '</div>' +
+      ps.map((p) => '<a class="nav" href="#/work" data-a="filterclass" data-id="' + p.id + '">' + classPill(p.id) + esc(p.name) + '</a>').join('');
+    if (!isAB()) return grp('Classes', sortedPeriods(), false);
+    return grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), t === 'red') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), t === 'black') + grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), false);
+  }
+  function shell(content) {
+    const r = route();
+    const bottomOn = (k) => (k === 'more' ? ['classes', 'presets', 'settings', 'more'].includes(r) : r === k) ? 'on' : '';
+    return '<div class="app">' +
+      '<nav class="side" aria-label="Main">' +
+      '<div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Planner</div>' +
+      MAIN_ROUTES.map(([k, n, ic]) => '<a class="nav ' + (r === k ? 'on' : '') + '" href="#/' + k + '"><span class="ico">' + I[ic] + '</span>' + n + '</a>').join('') +
+      sideClasses() +
+      '<div class="side-foot">Signed in as <b style="color:var(--text)">' + esc(user) + '</b><br>' + (P.store.mode === 'firebase' ? 'Synced across devices' : 'Saved on this device') + '</div>' +
+      '</nav>' +
+      '<main class="main" id="main">' + content + '</main>' +
+      '<button class="fab" data-a="add" aria-label="Add assignment">' + I.plusBig + '</button>' +
+      '<nav class="bottom" aria-label="Main">' +
+      [['dashboard', 'Home', 'home'], ['timeline', 'Timeline', 'timeline'], ['work', 'All work', 'list'], ['events', 'Events', 'cal'], ['more', 'More', 'more']].map(([k, n, ic]) => '<a href="#/' + k + '" class="' + bottomOn(k) + '">' + I[ic] + n + '</a>').join('') +
+      '</nav></div>';
+  }
+
+  // ---------- Pages ----------
+  function pageDashboard() {
+    const t = today(), dt = dayType(t), school = isSchoolDay(t);
+    const as = S.assignments;
+    const late = as.filter(isLate).sort((a, b) => a.due.localeCompare(b.due));
+    const soon = as.filter((a) => a.due && a.due >= t && diff(t, a.due) <= 7 && a.turnedIn !== 'yes' && a.progress !== 'tracking' && !(a.progress === 'done' && a.turnedIn === 'na'))
+      .sort((a, b) => a.due.localeCompare(b.due) || byOrder(a, b));
+    const queue = as.filter((a) => a.progress === 'doing' || a.progress === 'next').sort((a, b) => (a.progress === b.progress ? byOrder(a, b) : a.progress === 'doing' ? -1 : 1));
+    const ready = as.filter(isReady).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+    const waiting = as.filter((a) => a.progress === 'waiting').sort(byOrder);
+    const evs = S.events.filter((e) => !e.date || e.date >= t).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')).slice(0, 5);
+
+    let title = 'Today';
+    if (dt) title = dayName(dt) + ' day';
+    else if (!school) title = isNoSchool(t) ? 'No school' : 'Weekend';
+    let badges = '';
+    if (dt) badges = '<span class="pill ' + (dt === 'red' ? 'red' : 'blk') + '" style="font-size:13px">' + sortedPeriods().filter((p) => p.day === dt || p.day === 'every').map((p) => esc(p.code)).join(' · ') + '</span>';
+    if (isHalfDay(t)) badges += ' <span class="pill h-orange" style="font-size:13px">Half day</span>';
+    if (!school && isAB()) { const nd = nextSchoolDay(t), ndt = dayType(nd); if (ndt) badges += ' <span class="pill blk" style="font-size:13px">' + esc(fmtShort(nd)) + ' is ' + dayName(ndt) + '</span>'; }
+    const swap = dt ? '<button class="linkish" data-a="swapday" data-v="' + t + '">Not a ' + dayName(dt) + ' day? Switch today</button>' : '';
+
+    let banner = '';
+    const need = needDayInfo();
+    if (!S.periods.length) banner = '<div class="banner">' + I.sparkle + '<div style="flex:1;min-width:200px"><b>Start by adding your classes.</b><div class="small muted">Add each period and which day it meets. Then pick your schedule in Settings.</div></div><a class="btn sm primary" href="#/classes">Add classes</a></div>';
+    else if (need) banner = '<div class="banner">' + I.cal + '<div style="flex:1;min-width:200px"><b>Is ' + esc(need.date === t ? 'today' : fmtMed(need.date)) + ' a Red or Black day?</b><div class="small muted">' + (need.kind === 'alt' ? 'Wednesdays switch every week. Answer once and the app keeps track.' : 'Answer once and the app works out every other day.') + '</div></div>' +
+      '<button class="btn sm" data-a="answerday" data-k="' + need.kind + '" data-d="' + need.date + '" data-v="red">Red</button><button class="btn sm" data-a="answerday" data-k="' + need.kind + '" data-d="' + need.date + '" data-v="black">Black</button></div>';
+
+    const stat = (k, v, view, warn, icon) => '<a class="stat" href="#/work" data-a="view" data-v="' + view + '"><div class="k" style="display:flex;gap:6px;align-items:center">' + I[icon] + k + '</div><div class="v"' + (warn ? ' style="color:var(--warn)"' : '') + '>' + v + '</div></a>';
+    const soonRows = late.map((a) => taskRow(a)).concat(soon.map((a) => taskRow(a)));
+    const nextRows = queue.slice(0, 5).map((a, i) => '<div class="row clickable" data-a="edit" data-id="' + a.id + '"><div class="num ' + (i === 0 ? 'first' : '') + '">' + (i + 1) + '</div><div class="row-main"><div class="row-title">' + esc(a.description) + '</div><div class="row-sub">' + esc(className(a.classId)) + ' · ' + esc(progOf(a.progress).n) + (a.due ? ' · due ' + esc(fmtShort(a.due)) : '') + '</div></div>' +
+      (a.progress === 'doing' ? '<button class="btn sm" data-a="setprog" data-id="' + a.id + '" data-v="done">' + I.check + 'Done</button>' : '<button class="btn sm" data-a="setprog" data-id="' + a.id + '" data-v="doing" title="Start">' + I.play + 'Start</button>') + '</div>');
+    const evRows = evs.map(eventRow);
+    const readyRows = ready.slice(0, 6).map((a) => taskRow(a, '<button class="btn sm" data-a="turnin" data-id="' + a.id + '">' + I.send + 'Turned in</button>'));
+    const waitRows = waiting.slice(0, 6).map((a) => taskRow(a, '<span class="due na">' + (a.due ? dueLabel(a.due) : '') + '</span>'));
+
+    return '<header class="head"><div><div class="muted">' + esc(fmtLong(t)) + '</div><h1>' + title + ' ' + badges + '</h1>' + swap + '</div>' +
+      '<div class="actions"><button class="btn" data-a="addevent">' + I.cal + 'Event</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' + banner +
+      '<div class="stats">' + stat('Late', late.length, 'late', late.length, 'alert') + stat('Due in 7 days', soon.length, 'active', 0, 'clock') + stat('Up next', queue.length, 'active', 0, 'list') + stat('Ready to turn in', ready.length, 'turnin', ready.length, 'send') + '</div>' +
+      '<div class="grid3">' +
+      '<section class="card">' + cardHead('clock', 'Due soon', '<a href="#/timeline">Timeline</a>') + (soonRows.join('') || '<div class="empty">Nothing due in the next week.</div>') + '</section>' +
+      '<section class="card">' + cardHead('list', 'Next up', '<a href="#/work" data-a="view" data-v="active">All</a>') + (nextRows.join('') || '<div class="empty">Nothing lined up. Set a task to <b>Up next</b> and it shows here.</div>') + '</section>' +
+      '<section class="card">' + cardHead('cal', 'Upcoming events', '<a href="#/events">All</a>') + (evRows.join('') || '<div class="empty">No events yet. Add tests, quizzes, half days and days off.</div>') + '</section>' +
+      (ready.length ? '<section class="card">' + cardHead('send', 'Ready to turn in') + readyRows.join('') + '</section>' : '') +
+      (waiting.length ? '<section class="card">' + cardHead('inbox', 'Waiting on something', '<a href="#/work" data-a="view" data-v="waiting">All</a>') + '<div class="help" style="margin-top:-4px">Book, packet, or seeing the teacher.</div>' + waitRows.join('') + '</section>' : '') +
+      '</div>';
+  }
+
+  function eventRow(e) {
+    const linked = S.assignments.filter((a) => a.eventId === e.id);
+    const done = linked.filter((a) => a.progress === 'done' || a.turnedIn === 'yes').length;
+    const pct = linked.length ? Math.round((done / linked.length) * 100) : 0;
+    const box = e.date ? '<div class="date-box"><div class="m">' + MON[pd(e.date).getMonth()] + '</div><div class="d">' + pd(e.date).getDate() + '</div></div>' : '<div class="date-box"><div class="m" style="color:var(--muted)">TBD</div><div class="d">–</div></div>';
+    const sub = [(e.classId ? esc(className(e.classId)) : 'General'), esc(e.type)];
+    if (e.date) { const n = diff(today(), e.date); sub.push(n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 0 ? 'in ' + n + ' days' : -n + ' days ago'); }
+    if (e.time) sub.push(esc(e.time));
+    if (linked.length) sub.push(done + ' of ' + linked.length + ' prep done');
+    return '<div class="row clickable" data-a="editevent" data-id="' + e.id + '">' + box + '<div class="row-main"><div class="row-title" style="display:flex;gap:6px;align-items:center"><span style="color:var(--accent);display:inline-flex">' + evIcon(e.type) + '</span>' + esc(e.title) + '</div><div class="row-sub">' + sub.join(' · ') + '</div>' +
+      (linked.length ? '<div class="bar"><div style="width:' + pct + '%"></div></div>' : '') + '</div>' + (e.classId ? classPill(e.classId) : '') + '</div>';
+  }
+
+  function pageTimeline() {
+    const t = today();
+    const late = S.assignments.filter(isLate).sort((a, b) => a.due.localeCompare(b.due));
+    const item = (a) => '<div class="tl-item" data-a="edit" data-id="' + a.id + '">' + classPill(a.classId) + '<div class="row-main"><div class="row-title">' + esc(a.description) + '</div></div>' + dd('prog', 'task:' + a.id, a.progress) + '</div>';
+    const evItem = (e) => '<div class="tl-item ev" data-a="editevent" data-id="' + e.id + '"><span class="ico">' + evIcon(e.type) + '</span><div class="row-main"><div class="row-title">' + esc(e.title) + '</div><div class="row-sub">' + esc((e.classId ? className(e.classId) + ' · ' : '') + e.type + (e.time ? ' · ' + e.time : '')) + '</div></div>' + (e.classId ? classPill(e.classId) : '') + '</div>';
+    let html = '';
+    if (late.length) html += '<div class="tl-day"><div class="tl-date"><span class="dn" style="color:var(--danger)">Late</span><span class="rel">' + late.length + ' item' + (late.length > 1 ? 's' : '') + '</span></div><div class="tl-items">' + late.map(item).join('') + '</div></div>';
+    for (let i = 0; i < ui.tlDays; i++) {
+      const d = addDays(t, i);
+      const due = S.assignments.filter((a) => a.due === d && a.progress !== 'tracking').sort(byOrder);
+      const evs = eventsOn(d);
+      const we = isWeekend(d);
+      if (we && !due.length && !evs.length) { if (pd(d).getDay() === 6) html += '<div class="tl-day weekend"><div class="tl-date"><span class="dn">Weekend</span></div><div></div></div>'; continue; }
+      const rel = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : 'in ' + i + ' days';
+      html += '<div class="tl-day ' + (i === 0 ? 'today' : '') + '"><div class="tl-date"><span class="dn">' + esc(fmtMed(d)) + '</span><span class="rel">' + rel + '</span><span>' + dayBadge(d) + '</span></div><div class="tl-items">' +
+        evs.map(evItem).join('') + due.map(item).join('') + (!due.length && !evs.length ? '<div class="tl-empty">Nothing due</div>' : '') + '</div></div>';
+    }
+    const nodate = S.assignments.filter((a) => !a.due && !['done', 'tracking'].includes(a.progress) && a.turnedIn !== 'yes').length;
+    const tbd = S.events.filter((e) => !e.date);
+    html += '<div class="tl-day"><div class="tl-date"><span class="dn">No date</span></div><div class="tl-items">' + tbd.map(evItem).join('') +
+      '<a class="tl-item" href="#/work" data-a="nodate" style="text-decoration:none;color:inherit"><span class="ico">' + I.list + '</span><div class="row-main"><div class="row-title">' + nodate + ' open tasks without a due date</div></div></a></div></div>';
+    return '<header class="head"><div><h1>Timeline</h1><div class="muted small">What\'s due each day, with Red/Black days, half days and events.</div></div>' +
+      '<div class="actions"><button class="btn" data-a="addevent">' + I.cal + 'Event</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
+      '<section class="card"><div class="tl">' + html + '</div>' + (ui.tlDays < 120 ? '<button class="btn sm" style="align-self:center;margin-top:8px" data-a="tlmore">Show 4 more weeks</button>' : '') + '</section>';
+  }
+
+  function matches(a, w) {
+    if (w.q) { const q = w.q.toLowerCase(); if (!(a.description + ' ' + (a.notes || '') + ' ' + className(a.classId)).toLowerCase().includes(q)) return false; }
+    if (w.cls && a.classId !== w.cls) return false;
+    if (w.prog === 'nottracking') { if (a.progress === 'tracking') return false; }
+    else if (w.prog === 'active') { if (!['todo', 'next', 'doing'].includes(a.progress)) return false; }
+    else if (w.prog && a.progress !== w.prog) return false;
+    if (w.type && !a.types.includes(w.type)) return false;
+    if (w.turned && a.turnedIn !== w.turned) return false;
+    if (w.event && a.eventId !== w.event) return false;
+    if (w.due) {
+      const t = today();
+      if (w.due === 'late' && !isLate(a)) return false;
+      if (w.due === 'week' && !(a.due && a.due >= t && diff(t, a.due) <= 7)) return false;
+      if (w.due === '14' && !(a.due && a.due >= t && diff(t, a.due) <= 14)) return false;
+      if (w.due === 'none' && a.due) return false;
+      if (w.due === 'has' && !a.due) return false;
+    }
+    return true;
+  }
+  function pageWork() {
+    const w = ui.work;
+    let list = S.assignments.filter((a) => matches(a, w));
+    if (w.sort === 'due') list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || byOrder(a, b));
+    else if (w.sort === 'class') list.sort((a, b) => ((period(a.classId) || {}).code || 'Z').localeCompare((period(b.classId) || {}).code || 'Z', undefined, { numeric: true }) || byOrder(a, b));
+    else list.sort(byOrder);
+    const drag = w.sort === 'priority';
+    const views = BUILTIN_VIEWS.concat(S.views.map((v) => Object.assign({ custom: true }, v)));
+    const sel = (key, label, opts) => '<select aria-label="' + label + '" data-w="' + key + '">' + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (w[key] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
+    const progOpts = [['', 'Any progress'], ['nottracking', 'Everything but tracking'], ['active', 'To do (not done)']].concat(PROG.map((p) => [p.k, p.n]));
+    const nf = ['cls', 'type', 'turned', 'due', 'event'].filter((k) => w[k]).length + (w.prog && w.prog !== 'nottracking' ? 1 : 0);
+    const filters = '<button class="chip filter-toggle" data-a="togglefilters">Filters' + (nf ? ' · ' + nf : '') + (w.q ? ' · search' : '') + '</button><div class="filters ' + (ui.showFilters ? 'open' : '') + '"><input type="search" placeholder="Search tasks" value="' + esc(w.q) + '" data-w="q" aria-label="Search">' +
+      sel('cls', 'Class', [['', 'All classes']].concat(sortedPeriods().map((p) => [p.id, p.code + ' ' + p.name]))) +
+      sel('prog', 'Progress', progOpts) +
+      sel('type', 'Type', [['', 'Any type']].concat(TYPES.map((x) => [x.k, x.n]))) +
+      sel('turned', 'Turned in', [['', 'Turned in: any']].concat(TURN.map((x) => [x.k, x.n]))) +
+      sel('due', 'Due', [['', 'Any due date'], ['late', 'Late'], ['week', 'Next 7 days'], ['14', 'Next 14 days'], ['has', 'Has a due date'], ['none', 'No due date']]) +
+      sel('event', 'Event', [['', 'Any event']].concat(S.events.map((e) => [e.id, e.title]))) +
+      sel('sort', 'Sort', [['priority', 'Sort: priority'], ['due', 'Sort: due date'], ['class', 'Sort: class']]) + '</div>';
+    const viewChips = '<div class="views">' + views.map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
+      '<button class="chip" data-a="saveview" style="border-style:dashed">+ Save view</button></div>';
+    const head = '<div class="tr th"><div></div><div>#</div><div>Progress</div><div>Class</div><div>Task</div><div class="c-types">Type</div><div class="c-turn">Turned in</div><div>Due</div></div>';
+    const rows = list.map((a) => '<div class="tr ' + (a.progress === 'tracking' ? 'dim' : '') + '" data-row="' + a.id + '"' + (drag ? ' draggable="true"' : '') + '>' +
+      '<div class="c-handle handle">' + (drag ? I.grip : '') + '</div><div class="c-num muted small">' + a.order + '</div>' +
+      '<div class="c-prog">' + dd('prog', 'task:' + a.id, a.progress) + '</div>' +
+      '<div class="c-class" style="display:flex;gap:6px;align-items:center;min-width:0">' + classPill(a.classId) + '<span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(period(a.classId) ? period(a.classId).short || period(a.classId).name : '') + '</span></div>' +
+      '<div class="c-desc clickable" data-a="edit" data-id="' + a.id + '"><div class="row-title">' + esc(a.description) + '</div>' + (a.eventId && event(a.eventId) ? '<div class="row-sub">For ' + esc(event(a.eventId).title) + '</div>' : '') + '</div>' +
+      '<div class="c-types">' + dd('types', 'task:' + a.id, a.types) + '</div>' +
+      '<div class="c-turn">' + dd('turn', 'task:' + a.id, a.turnedIn) + '</div>' +
+      '<div class="c-due due ' + dueClass(a) + '">' + dueLabel(a.due) + '</div></div>').join('');
+    return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' of ' + S.assignments.length + ' shown' + (drag ? ' · drag rows to change priority' : '') + ' · tap a colored tag to change it</div></div>' +
+      '<div class="actions"><button class="btn" data-a="exportcsv">' + I.dl + 'Export CSV</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
+      viewChips + filters + '<div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
+  }
+
+  function pageEvents() {
+    const t = today();
+    const up = S.events.filter((e) => !e.date || e.date >= t).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    const past = S.events.filter((e) => e.date && e.date < t).sort((a, b) => b.date.localeCompare(a.date));
+    return '<header class="head"><div><h1>Events</h1><div class="muted small">Tests, quizzes, due dates, half days and days off. "No school" days are skipped when counting Red/Black days.</div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addevent">' + I.plus + 'Event</button></div></header>' +
+      '<section class="card">' + cardHead('cal', 'Upcoming') + (up.map(eventRow).join('') || '<div class="empty">No upcoming events.</div>') + '</section>' +
+      (past.length ? '<details class="card"><summary style="cursor:pointer;font-weight:600">Past events (' + past.length + ')</summary>' + past.map(eventRow).join('') + '</details>' : '');
+  }
+
+  function pageClasses() {
+    const row = (p) => {
+      const open = S.assignments.filter((a) => a.classId === p.id && ['todo', 'next', 'doing'].includes(a.progress)).length;
+      return '<div class="row">' + classPill(p.id) + '<div class="row-main clickable" data-a="filterclass" data-id="' + p.id + '"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + open + ' to do · shown as "' + esc(p.short || p.name) + '"</div></div>' +
+        '<button class="btn sm" data-a="add" data-class="' + p.id + '" aria-label="Add assignment for ' + esc(p.name) + '" title="Add assignment">' + I.plus + '</button><button class="btn sm" data-a="editperiod" data-id="' + p.id + '">Edit</button></div>';
+    };
+    const grp = (title, ps, empty) => '<section class="card list-card">' + cardHead('book', title) + (ps.map(row).join('') || '<div class="empty">' + empty + '</div>') + '</section>';
+    const sched = isAB() ? 'Red/Black days' : 'same classes every day';
+    const body = isAB()
+      ? '<div class="two" style="gap:16px;align-items:start">' + grp('Red day', sortedPeriods().filter((p) => p.day === 'red'), 'No Red day classes yet.') + grp('Black day', sortedPeriods().filter((p) => p.day === 'black'), 'No Black day classes yet.') + '</div>' + (S.periods.some((p) => p.day === 'every') ? grp('Every day', sortedPeriods().filter((p) => p.day === 'every'), '') : '')
+      : grp('Periods', sortedPeriods(), 'No periods yet. Add Period 1, Period 2, and so on.');
+    return '<header class="head"><div><h1>Classes &amp; periods</h1><div class="muted small">Schedule: ' + sched + ' · <a href="#/settings">change</a></div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addperiod">' + I.plus + 'Class</button></div></header>' + body;
+  }
+
+  function pagePresets() {
+    return '<header class="head"><div><h1>Presets</h1><div class="muted small">Templates for adding assignments fast. You only type the parts that change.</div></div><div class="actions" style="display:flex"><button class="btn primary" data-a="addpreset">' + I.plus + 'Preset</button></div></header>' +
+      '<section class="card list-card">' + S.presets.map((p) => {
+        const ex = buildDesc(p, p.fields.map((f) => f.label.toLowerCase()));
+        const cls = p.classIds.length ? p.classIds.map((id) => (period(id) ? period(id).code : '')).join(', ') : 'All classes';
+        return '<div class="row clickable" data-a="editpreset" data-id="' + p.id + '"><span style="color:var(--accent);display:inline-flex">' + I.preset + '</span><div class="row-main"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + esc(cls) + ' · ' + esc(ex || 'No boxes') + '</div></div>' + typePills(p.types) + '</div>';
+      }).join('') + '</section>';
+  }
+
+  function pageMore() {
+    const link = (r, icon, t, sub) => '<a class="row clickable" href="#/' + r + '" style="text-decoration:none;color:inherit"><span style="color:var(--accent);display:inline-flex">' + I[icon] + '</span><div class="row-main"><div class="row-title">' + t + '</div><div class="row-sub">' + sub + '</div></div></a>';
+    return '<header class="head"><h1>More</h1></header><section class="card list-card">' +
+      link('classes', 'book', 'Classes &amp; periods', S.periods.length + ' classes') + link('presets', 'preset', 'Presets', S.presets.length + ' presets') + link('settings', 'gear', 'Settings', 'Theme, schedule, account, data') + '</section>';
+  }
+
+  function pageSettings() {
+    const sc = S.settings.schedule, mode = currentMode();
+    const themes = THEMES.map((th) => '<button class="theme-sw ' + (S.settings.theme === th.k ? 'on' : '') + '" data-a="theme" data-v="' + th.k + '"><span style="font-weight:600">' + th.n + '</span><span class="dots">' + th.l.map((c) => '<i style="background:' + c + '"></i>').join('') + '<span style="width:6px"></span>' + th.d.map((c) => '<i style="background:' + c + '"></i>').join('') + '</span></button>').join('');
+    const segBtn = (on, a, v, label) => '<button class="' + (on ? 'on' : '') + '" data-a="' + a + '" data-v="' + v + '">' + label + '</button>';
+    let schedule = '<div class="field"><span class="lbl">Schedule type</span><div class="seg">' + segBtn(isAB(), 'schedmode', 'ab', 'Red / Black days') + segBtn(!isAB(), 'schedmode', 'standard', 'Same classes every day') + '</div>' +
+      '<div class="help">' + (isAB() ? 'Classes meet on Red days or Black days.' : 'A regular schedule (for example 7 periods every day).') + '</div></div>';
+    if (isAB()) {
+      const opt = (w) => '<label>' + DOW[w] + '<select data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
+      schedule += '<div class="field"><span class="lbl">How Red and Black days work</span><div class="seg">' + segBtn(sc.pattern === 'weekly', 'pattern', 'weekly', 'Same pattern every week') + segBtn(sc.pattern === 'daily', 'pattern', 'daily', 'Switches every school day') + '</div></div>';
+      if (sc.pattern === 'weekly') {
+        schedule += '<div class="week-grid">' + [1, 2, 3, 4, 5].map(opt).join('') + '</div><div class="help">"Switches" means that weekday flips between Red and Black each week.</div>';
+        if (Object.values(sc.week).includes('alt')) {
+          let d = today(); for (let i = 0; i < 14 && !(sc.week[pd(d).getDay()] === 'alt'); i++) d = addDays(d, 1);
+          const cur = baseDayType(d);
+          schedule += '<div class="field"><span class="lbl">' + esc(fmtMed(d)) + ' is a…</span><div class="seg">' + segBtn(cur === 'red', 'altday', 'red|' + d, 'Red day') + segBtn(cur === 'black', 'altday', 'black|' + d, 'Black day') + '</div></div>';
+        }
+      } else {
+        const t = isSchoolDay(today()) ? today() : nextSchoolDay(today());
+        const cur = baseDayType(t);
+        schedule += '<div class="field"><span class="lbl">' + (t === today() ? 'Today' : esc(fmtMed(t))) + ' is a…</span><div class="seg">' + segBtn(cur === 'red', 'anchorday', 'red|' + t, 'Red day') + segBtn(cur === 'black', 'anchorday', 'black|' + t, 'Black day') + '</div></div>';
+      }
+      const ov = Object.keys(S.settings.overrides).filter((d) => d >= today()).sort();
+      if (ov.length) schedule += '<div class="help">Switched by hand: ' + ov.map((d) => esc(fmtShort(d)) + ' → ' + dayName(S.settings.overrides[d]) + ' <button class="linkish" data-a="clearov" data-v="' + d + '">undo</button>').join(', ') + '</div>';
+    }
+    schedule += '<div class="help">Add <b>No school</b> and <b>Half day</b> events on the <a href="#/events">Events</a> page.</div>';
+    return '<header class="head"><h1>Settings</h1></header>' +
+      '<section class="card">' + cardHead('sparkle', 'Look') + '<div class="field"><span class="lbl">Light or dark</span><div class="seg">' + segBtn(mode === 'light', 'setmode', 'light', I.sun + 'Light') + segBtn(mode === 'dark', 'setmode', 'dark', I.moon + 'Dark') + '</div><div class="help">Also the round button in the bottom-left corner.</div></div>' +
+      '<div class="field"><span class="lbl">Theme</span><div class="theme-grid">' + themes + '</div></div></section>' +
+      '<section class="card">' + cardHead('cal', 'Schedule') + schedule + '</section>' +
+      '<section class="card">' + cardHead('user', 'Account') + '<div>Signed in as <b>' + esc(user) + '</b> · ' + (P.store.mode === 'firebase' ? 'synced across your devices' : 'saved on this device only') + '</div>' +
+      '<div class="muted small">' + (pinHash ? 'This account has a PIN.' : 'No PIN. Anyone who types this username can open it.') + '</div>' +
+      '<div class="chips" style="margin-top:8px"><button class="chip" data-a="setpin">' + (pinHash ? 'Change PIN' : 'Add a PIN') + '</button>' + (pinHash ? '<button class="chip" data-a="removepin">Remove PIN</button>' : '') + '<button class="chip" data-a="signout">Sign out</button></div></section>' +
+      '<section class="card">' + cardHead('dl', 'Data') + '<div class="chips"><button class="chip" data-a="exportcsv">' + I.dl + 'Export CSV</button><button class="chip" data-a="exportjson">' + I.dl + 'Back up</button><button class="chip" data-a="importjson">' + I.ul + 'Restore backup</button><button class="chip" data-a="loadsample">Load my Dec 11 sheet</button></div>' +
+      '<div class="help" style="margin-top:6px">Restoring or loading replaces everything in this account.</div></section>';
+  }
+
+  // ---------- Login ----------
+  function pageLogin() {
+    const pn = ui.pendingNew;
+    const brand = '<div class="brand" style="padding:0"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Planner</div>';
+    if (pn) {
+      const seg = (v, l, sub) => '<button class="theme-sw ' + (pn.sched === v ? 'on' : '') + '" data-a="newsched" data-v="' + v + '" style="flex:1"><span style="font-weight:600">' + l + '</span><span class="small muted">' + sub + '</span></button>';
+      return '<div class="login"><div class="card">' + brand + '<h1>New planner</h1><div class="muted">No planner called <b>' + esc(pn.name) + '</b> yet. ' + (pn.pin ? 'It will use the PIN you typed.' : 'It will have no PIN.') + '</div>' +
+        '<div class="field"><span class="lbl">Your school schedule</span><div style="display:flex;gap:8px">' + seg('ab', 'Red / Black days', 'Classes alternate days') + seg('standard', 'Regular', 'Same classes every day') + '</div></div>' +
+        '<button class="btn primary" data-a="create" data-v="sample">Start with my to-do sheet (17 tasks)</button>' +
+        '<button class="btn" data-a="create" data-v="blank">Start empty</button>' +
+        '<button class="btn ghost" data-a="cancelnew">Back</button></div></div>';
+    }
+    const last = (P.session.get() || {}).lastName || '';
+    return '<div class="login"><form class="card" data-form="login" autocomplete="off">' + brand +
+      '<h1>Open your planner</h1>' +
+      '<label class="field"><span class="lbl">Username</span><input class="inp" name="name" value="' + esc(last) + '" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>' +
+      '<label class="field"><span class="lbl">PIN (optional)</span><input class="inp" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" type="password"></label>' +
+      '<div class="err">' + esc(ui.loginMsg) + '</div>' +
+      '<button class="btn primary" type="submit">Open</button>' +
+      '<div class="muted small">New username? You\'ll get a fresh planner. ' + (P.store.mode === 'firebase' ? 'It syncs between every device you open it on.' : 'Local mode: saved in this browser only.') + '</div>' +
+      '</form></div>';
+  }
+
+  async function doLogin(name, pin) {
+    name = P.normalizeName(name);
+    if (name.length < 2) { ui.loginMsg = 'Pick a username of at least 2 letters or numbers.'; return render(); }
+    const h = P.hashPin(name, pin);
+    ui.loginMsg = 'Opening…'; render();
+    const rec = await P.store.load(name);
+    if (!rec) { ui.loginMsg = ''; ui.pendingNew = { name, pin: pin || '', sched: 'ab' }; return render(); }
+    if (rec.pinHash && rec.pinHash !== h) { ui.loginMsg = 'Wrong PIN for ' + name + '.'; return render(); }
+    startSession(name, rec.pinHash, rec.data);
+  }
+  function startSession(name, ph, data) {
+    user = name; pinHash = ph; S = migrate(data); ui.loginMsg = ''; ui.pendingNew = null;
+    if (!S.settings.mode) S.settings.mode = localStorage.getItem('planner:mode') || null;
+    P.session.set({ name, pinHash: ph, lastName: name });
+    if (unsub) unsub();
+    unsub = P.store.subscribe(name, (rec) => {
+      if (rec.updatedAt > (S.updatedAt || 0)) { S = migrate(rec.data); pinHash = rec.pinHash; applyTheme(); render(true); if (ui.sheet) renderSheet(); }
+    });
+    applyTheme();
+    if (!location.hash || location.hash === '#/') location.hash = '#/dashboard';
+    render();
+  }
+
+  // ---------- Sheets ----------
+  function openSheet(m) { closeMenu(); ui.sheet = m; renderSheet(); setTimeout(() => { const f = $('#sheet-root [data-focus]'); if (f && window.innerWidth > 760) f.focus(); }, 30); }
+  function closeSheet() { closeMenu(); ui.sheet = null; renderSheet(); }
+
+  function presetsFor(classId) { return S.presets.filter((p) => !p.classIds.length || p.classIds.includes(classId)).sort((a, b) => (b.classIds.includes(classId) ? 1 : 0) - (a.classIds.includes(classId) ? 1 : 0)); }
+  function newAdd(classId, extra) {
+    const t = dayType(today());
+    const cls = classId || S.settings.lastClass || (sortedPeriods().find((p) => p.day === t) || sortedPeriods()[0] || {}).id || '';
+    const m = { kind: 'add', classId: cls, presetId: null, vals: {}, due: 'next', dueDate: '', more: false, types: [], progress: 'todo', turnedIn: 'no', eventId: '', notes: '' };
+    pickPreset(m, (presetsFor(cls)[0] || {}).id);
+    Object.assign(m, extra || {});
+    return m;
+  }
+  function pickPreset(m, id) {
+    const p = preset(id);
+    m.presetId = id || null; m.vals = {};
+    if (p) { m.types = p.types.slice(); m.progress = p.progress || 'todo'; m.due = p.due || 'none'; m.turnedIn = p.types.some((x) => x === 'study' || x === 'talk') && !p.types.includes('homework') ? 'na' : 'no'; }
+  }
+  const chip = (on, a, k, v, label, extra) => '<button type="button" class="chip ' + (on ? 'on' : '') + '" data-a="' + a + '" data-k="' + k + '" data-v="' + esc(v) + '"' + (extra || '') + '>' + label + '</button>';
+  function dueChips(m) {
+    const nd = m.classId ? nextClassDate(m.classId) : null;
+    return chip(m.due === 'next', 'set', 'due', 'next', 'Next class' + (nd ? ' · ' + esc(fmtShort(nd)) : '')) +
+      chip(m.due === 'tomorrow', 'set', 'due', 'tomorrow', 'Tomorrow') + chip(m.due === 'pick', 'set', 'due', 'pick', 'Pick date') + chip(m.due === 'none', 'set', 'due', 'none', 'None');
+  }
+  const ddRow = (m) => '<div class="three"><div class="field"><span class="lbl">Progress</span>' + dd('prog', 'sheet', m.progress, true) + '</div><div class="field"><span class="lbl">Turned in</span>' + dd('turn', 'sheet', m.turnedIn, true) + '</div><div class="field"><span class="lbl">Type</span>' + dd('types', 'sheet', m.types, true) + '</div></div>';
+
+  function sheetAdd(m) {
+    const t = dayType(today());
+    const ps = sortedPeriods().sort((a, b) => (a.day === t ? -1 : 0) - (b.day === t ? -1 : 0));
+    const p = preset(m.presetId);
+    const fields = p ? p.fields : [{ label: 'Description', prefix: '' }];
+    const inputs = fields.map((f, i) => '<label class="field"><span class="lbl">' + esc(f.label) + (f.prefix ? ' <span style="text-transform:none;font-weight:500">(' + esc(f.prefix) + ')</span>' : '') + '</span><input class="inp" data-m="vals.' + i + '" value="' + esc(m.vals[i] || '') + '"' + (i === 0 ? ' data-focus' : '') + ' enterkeyhint="' + (i === fields.length - 1 ? 'done' : 'next') + '"></label>');
+    const fieldHtml = inputs.length >= 2 ? '<div class="two">' + inputs.slice(0, 2).join('') + '</div>' + inputs.slice(2).join('') : inputs.join('');
+    const evOpts = S.events.filter((e) => !e.classId || e.classId === m.classId);
+    const more = m.more ? (
+      '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
+      '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes) + '</textarea></label>'
+    ) : '<button type="button" class="btn ghost" style="align-self:flex-start;padding:0" data-a="set" data-k="more" data-v="1">+ Event and notes</button>';
+    return '<div class="sheet-head"><h2>New assignment</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      (ps.length ? '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + ps.map((x) => chip(m.classId === x.id, 'setclass', 'classId', x.id, esc(x.code + ' ' + (x.short || x.name)))).join('') + '</div></div>'
+        : '<div class="banner"><div style="flex:1">No classes yet.</div><a class="btn sm" href="#/classes" data-a="close">Add classes</a></div>') +
+      '<div class="field"><span class="lbl">Preset</span><div class="chips scroll">' + presetsFor(m.classId).map((x) => chip(m.presetId === x.id, 'setpreset', 'presetId', x.id, esc(x.name))).join('') + '</div></div>' +
+      fieldHtml +
+      '<div class="field"><span class="lbl">Due</span><div class="chips">' + dueChips(m) + '</div>' + (m.due === 'pick' ? '<input type="date" class="inp" data-m="dueDate" value="' + esc(m.dueDate) + '">' : '') + '</div>' +
+      ddRow(m) +
+      '<div class="preview"><div class="lbl">Will be saved as</div><div class="t" id="pv-t"></div><div class="small muted" id="pv-s"></div></div>' +
+      more +
+      '<div class="sheet-foot"><button class="btn" data-a="saveadd" data-v="another">Save + add another</button><button class="btn primary" data-a="saveadd">Save</button></div>';
+  }
+  function addPreview(m) {
+    const d = buildDesc(preset(m.presetId), m.vals);
+    const due = resolveDue(m);
+    const tt = $('#pv-t'), ss = $('#pv-s'); if (!tt) return;
+    tt.textContent = d || 'Fill in the boxes above';
+    tt.style.color = d ? '' : 'var(--muted)';
+    ss.textContent = [className(m.classId), due ? 'due ' + fmtMed(due) : 'no due date'].join(' · ');
+  }
+  function saveAdd(another) {
+    const m = ui.sheet;
+    const desc = buildDesc(preset(m.presetId), m.vals);
+    if (!desc) { toast('Type at least one box first.'); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); return; }
+    const maxOrder = S.assignments.reduce((x, a) => Math.max(x, a.order), 0);
+    const a = { id: uid(), order: maxOrder + 1, classId: m.classId, description: desc, presetId: m.presetId, fields: Object.assign({}, m.vals), types: m.types.slice(), progress: m.progress, turnedIn: m.turnedIn,
+      assigned: today(), due: resolveDue(m), eventId: m.eventId || null, notes: m.notes || '', createdAt: Date.now() };
+    S.assignments.push(a); S.settings.lastClass = m.classId;
+    commit();
+    toast('Added: ' + desc, () => { S.assignments = S.assignments.filter((x) => x.id !== a.id); commit(); });
+    if (another) { m.vals = {}; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); }
+    else closeSheet();
+  }
+
+  function sheetEdit(m) {
+    const evOpts = S.events.filter((e) => !e.classId || e.classId === m.classId);
+    return '<div class="sheet-head"><h2>Edit assignment</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      '<label class="field"><span class="lbl">Description</span><input class="inp" data-m="description" value="' + esc(m.description) + '" data-focus></label>' +
+      '<label class="field"><span class="lbl">Class</span><select class="inp" data-m="classId"><option value="">No class</option>' + sortedPeriods().map((p) => '<option value="' + p.id + '"' + (m.classId === p.id ? ' selected' : '') + '>' + esc(p.code + ' ' + p.name) + '</option>').join('') + '</select></label>' +
+      ddRow(m) +
+      '<div class="two"><label class="field"><span class="lbl">Assigned</span><input type="date" class="inp" data-m="assigned" value="' + esc(m.assigned || '') + '"></label>' +
+      '<label class="field"><span class="lbl">Due</span><input type="date" class="inp" data-m="due" value="' + esc(m.due || '') + '"></label></div>' +
+      '<div class="chips">' + chip(false, 'duequick', 'due', 'next', 'Due next class') + chip(false, 'duequick', 'due', 'tomorrow', 'Due tomorrow') + chip(false, 'duequick', 'due', 'none', 'No due date') + '</div>' +
+      '<label class="field"><span class="lbl">For event</span><select class="inp" data-m="eventId"><option value="">None</option>' + evOpts.map((e) => '<option value="' + e.id + '"' + (m.eventId === e.id ? ' selected' : '') + '>' + esc(e.title) + '</option>').join('') + '</select></label>' +
+      '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes || '') + '</textarea></label>' +
+      '<div class="field"><span class="lbl">Priority · #' + (S.assignments.find((a) => a.id === m.id) || {}).order + '</span><div class="chips">' +
+      ['top', 'up', 'down', 'bottom'].map((h) => '<button type="button" class="chip" data-a="move" data-v="' + h + '">' + { top: 'To top', up: 'Up', down: 'Down', bottom: 'To bottom' }[h] + '</button>').join('') + '</div></div>' +
+      '<div class="sheet-foot"><button class="btn danger" data-a="deltask">Delete</button><button class="btn primary" data-a="saveedit">Save</button></div>';
+  }
+
+  function sheetEvent(m) {
+    const linked = m.id ? S.assignments.filter((a) => a.eventId === m.id) : [];
+    return '<div class="sheet-head"><h2>' + (m.isNew ? 'New event' : 'Edit event') + '</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      '<div class="field"><span class="lbl">Type</span><div class="chips">' + EVENT_TYPES.map((x) => chip(m.type === x.k, 'evtype', 'type', x.k, I[x.i] + esc(x.k))).join('') + '</div></div>' +
+      '<label class="field"><span class="lbl">Title</span><input class="inp" data-m="title" value="' + esc(m.title) + '" placeholder="' + (m.type === 'Half day' || m.type === 'No school' ? m.type : 'Ch. 5 test') + '" data-focus></label>' +
+      '<div class="field"><span class="lbl">Class</span><div class="chips scroll">' + chip(!m.classId, 'set', 'classId', '', 'General (no class)') + sortedPeriods().map((p) => chip(m.classId === p.id, 'set', 'classId', p.id, esc(p.code + ' ' + (p.short || p.name)))).join('') + '</div></div>' +
+      '<div class="two"><label class="field"><span class="lbl">Date (blank = not set yet)</span><input type="date" class="inp" data-m="date" value="' + esc(m.date || '') + '"></label>' +
+      '<label class="field"><span class="lbl">Time (optional)</span><input type="time" class="inp" data-m="time" value="' + esc(m.time || '') + '"></label></div>' +
+      (m.type === 'No school' ? '<div class="help">This day is skipped when counting Red/Black days.</div>' : '') +
+      '<label class="field"><span class="lbl">Notes</span><textarea class="inp" data-m="notes">' + esc(m.notes || '') + '</textarea></label>' +
+      (m.isNew ? '' : '<div class="field"><span class="lbl">Prep tasks</span>' + (linked.map((a) => taskRow(a)).join('') || '<div class="empty">None linked yet.</div>') + '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addprep">' + I.plus + 'Prep task</button></div>') +
+      '<div class="sheet-foot">' + (m.isNew ? '' : '<button class="btn danger" data-a="delevent">Delete</button>') + '<button class="btn primary" data-a="saveevent">Save</button></div>';
+  }
+
+  function sheetPeriod(m) {
+    return '<div class="sheet-head"><h2>' + (m.isNew ? 'New class' : 'Edit class') + '</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      (isAB() ? '<div class="field"><span class="lbl">Meets on</span><div class="chips">' + chip(m.day === 'red', 'set', 'day', 'red', 'Red days') + chip(m.day === 'black', 'set', 'day', 'black', 'Black days') + chip(m.day === 'every', 'set', 'day', 'every', 'Every day') + '</div></div>' : '') +
+      '<div class="two"><label class="field"><span class="lbl">Period code</span><input class="inp" data-m="code" value="' + esc(m.code) + '" placeholder="' + (isAB() ? 'R1' : 'P1') + '" data-focus></label>' +
+      '<label class="field"><span class="lbl">Short name</span><input class="inp" data-m="short" value="' + esc(m.short) + '" placeholder="Alg 2"></label></div>' +
+      '<label class="field"><span class="lbl">Class name</span><input class="inp" data-m="name" value="' + esc(m.name) + '" placeholder="Algebra 2"></label>' +
+      '<div class="sheet-foot">' + (m.isNew ? '' : '<button class="btn danger" data-a="delperiod">Delete</button>') + '<button class="btn primary" data-a="saveperiod">Save</button></div>';
+  }
+
+  function sheetPreset(m) {
+    const rows = m.fields.map((f, i) => '<div class="field-row"><input class="inp" data-m="fields.' + i + '.label" value="' + esc(f.label) + '" placeholder="Label (Pages)" aria-label="Box label"><input class="inp" data-m="fields.' + i + '.prefix" value="' + esc(f.prefix) + '" placeholder="Prefix (pg.)" aria-label="Prefix"><button type="button" class="icon-btn" data-a="delfield" data-v="' + i + '" aria-label="Remove box">' + I.x + '</button></div>').join('');
+    const ex = buildDesc(m, m.fields.map((f) => (f.label ? f.label.toLowerCase() : '')));
+    return '<div class="sheet-head"><h2>' + (m.isNew ? 'New preset' : 'Edit preset') + '</h2><button class="icon-btn" data-a="close" aria-label="Close">' + I.x + '</button></div>' +
+      '<label class="field"><span class="lbl">Name</span><input class="inp" data-m="name" value="' + esc(m.name) + '" placeholder="Homework" data-focus></label>' +
+      '<label class="field"><span class="lbl">Fixed text at the start (optional)</span><input class="inp" data-m="title" value="' + esc(m.title) + '" placeholder="Study guide"></label>' +
+      '<div class="field"><span class="lbl">Boxes to fill in</span>' + rows + '<button type="button" class="btn sm" style="align-self:flex-start" data-a="addfield">' + I.plus + 'Box</button></div>' +
+      '<div class="preview"><div class="lbl">Example</div><div class="t">' + esc(ex || '—') + '</div></div>' +
+      '<div class="field"><span class="lbl">Classes (none picked = all)</span><div class="chips">' + sortedPeriods().map((p) => chip(m.classIds.includes(p.id), 'toggle', 'classIds', p.id, esc(p.code + ' ' + (p.short || p.name)))).join('') + '</div></div>' +
+      '<div class="two"><div class="field"><span class="lbl">Default type</span>' + dd('types', 'sheet', m.types, true) + '</div><div class="field"><span class="lbl">Default progress</span>' + dd('prog', 'sheet', m.progress, true) + '</div></div>' +
+      '<div class="field"><span class="lbl">Default due</span><div class="chips">' + chip(m.due === 'next', 'set', 'due', 'next', 'Next class') + chip(m.due === 'tomorrow', 'set', 'due', 'tomorrow', 'Tomorrow') + chip(m.due === 'none', 'set', 'due', 'none', 'None') + '</div></div>' +
+      '<div class="sheet-foot">' + (m.isNew ? '' : '<button class="btn danger" data-a="delpreset">Delete</button>') + '<button class="btn primary" data-a="savepreset">Save</button></div>';
+  }
+
+  function renderSheet() {
+    const root = $('#sheet-root');
+    const m = ui.sheet;
+    if (!m) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
+    const prev = root.querySelector('.sheet'); const top = prev ? prev.scrollTop : 0;
+    const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset }[m.kind](m);
+    root.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>' + body + '</div></div>';
+    root.querySelector('.sheet').scrollTop = top;
+    document.body.style.overflow = 'hidden';
+    if (m.kind === 'add') addPreview(m);
+    root.querySelectorAll('.chips.scroll .chip.on').forEach((c) => { const box = c.parentElement; box.scrollLeft = c.offsetLeft - box.offsetLeft - 12; });
+  }
+
+  // ---------- Dropdown menus ----------
+  function menuValue(mn) {
+    if (mn.target === 'sheet') return ui.sheet[mn.kind === 'prog' ? 'progress' : mn.kind === 'turn' ? 'turnedIn' : 'types'];
+    const a = S.assignments.find((x) => x.id === mn.target.slice(5));
+    return a ? a[mn.kind === 'prog' ? 'progress' : mn.kind === 'turn' ? 'turnedIn' : 'types'] : null;
+  }
+  function openMenu(btn) {
+    ui.menu = { kind: btn.dataset.kind, target: btn.dataset.target, rect: btn.getBoundingClientRect() };
+    renderMenu();
+  }
+  function closeMenu() { ui.menu = null; const r = $('#menu-root'); if (r) r.innerHTML = ''; }
+  function renderMenu() {
+    let root = $('#menu-root');
+    if (!root) { root = document.createElement('div'); root.id = 'menu-root'; document.body.appendChild(root); }
+    const mn = ui.menu; if (!mn) { root.innerHTML = ''; return; }
+    const val = menuValue(mn);
+    const list = mn.kind === 'prog' ? PROG : mn.kind === 'turn' ? TURN : TYPES;
+    const multi = mn.kind === 'types';
+    const head = mn.kind === 'prog' ? 'Progress' : mn.kind === 'turn' ? 'Turned in' : 'Type (pick any)';
+    root.innerHTML = '<div class="menu" role="menu">' + '<div class="mh">' + head + '</div>' + list.map((o) => {
+      const on = multi ? (val || []).includes(o.k) : val === o.k;
+      return '<button class="mi" role="menuitem' + (multi ? 'checkbox' : 'radio') + '" aria-checked="' + on + '" data-a="pick" data-v="' + o.k + '"><span class="ck">' + (on ? I.check : '') + '</span><span class="mi-t"><span><span class="pill h-' + o.h + '">' + esc(o.n) + '</span></span>' + (o.d ? '<span class="mi-d">' + esc(o.d) + '</span>' : '') + '</span></button>';
+    }).join('') + (multi ? '<button class="mi" data-a="menuclose" style="justify-content:center;font-weight:600;color:var(--accent)">Done</button>' : '') + '</div>';
+    const el = root.firstChild, r = mn.rect, vw = window.innerWidth, vh = window.innerHeight;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let left = Math.min(Math.max(12, r.left), vw - w - 12);
+    let top = r.bottom + 6;
+    if (top + h > vh - 12) top = Math.max(12, r.top - h - 6);
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+  }
+  function pickMenu(v) {
+    const mn = ui.menu; if (!mn) return;
+    const key = mn.kind === 'prog' ? 'progress' : mn.kind === 'turn' ? 'turnedIn' : 'types';
+    const obj = mn.target === 'sheet' ? ui.sheet : S.assignments.find((x) => x.id === mn.target.slice(5));
+    if (!obj) return closeMenu();
+    if (mn.kind === 'types') { const arr = obj.types; const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); }
+    else obj[key] = v;
+    if (mn.kind === 'prog' && v === 'done' && obj.turnedIn === 'no' && obj.types && obj.types.length && obj.types.every((x) => x === 'study' || x === 'talk' || x === 'maybe')) obj.turnedIn = 'na';
+    if (mn.target === 'sheet') renderSheet(); else commit();
+    if (mn.kind === 'types') {
+      // keep the menu open for multi-select; re-anchor to the refreshed button
+      const sel = '[data-a="menu"][data-kind="types"][data-target="' + mn.target + '"]';
+      const btn = document.querySelector((mn.target === 'sheet' ? '#sheet-root ' : '#app ') + sel);
+      if (btn) mn.rect = btn.getBoundingClientRect();
+      renderMenu();
+    } else {
+      if (mn.target !== 'sheet') toast((obj.description || 'Task') + ': ' + (mn.kind === 'prog' ? progOf(v).n : turnOf(v).n));
+      closeMenu();
+    }
+  }
+
+  // ---------- Main render ----------
+  function route() { return (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard'; }
+  function render(keepSheet) {
+    const app = $('#app');
+    if (!S) { app.innerHTML = pageLogin(); ensureToggle(); return; }
+    const r = route();
+    const page = { dashboard: pageDashboard, timeline: pageTimeline, work: pageWork, events: pageEvents, classes: pageClasses, presets: pagePresets, settings: pageSettings, more: pageMore }[r] || pageDashboard;
+    const focusW = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.w : null;
+    const caret = focusW === 'q' ? document.activeElement.selectionStart : null;
+    app.innerHTML = shell(page());
+    ensureToggle();
+    if (focusW) { const el = $('[data-w="' + focusW + '"]'); if (el) { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); } }
+    if (!keepSheet && ui.sheet && ui.sheet.kind === 'edit' && !S.assignments.find((a) => a.id === ui.sheet.id)) closeSheet();
+  }
+  function ensureToggle() {
+    if (!$('#mode-toggle')) { const b = document.createElement('button'); b.id = 'mode-toggle'; b.className = 'mode-toggle'; b.dataset.a = 'togglemode'; document.body.appendChild(b); }
+    applyTheme();
+  }
+
+  // ---------- Model binding ----------
+  function setPath(obj, path, val) {
+    const ks = path.split('.'); let o = obj;
+    for (let i = 0; i < ks.length - 1; i++) { const k = ks[i]; if (o[k] == null) o[k] = {}; o = o[k]; }
+    o[ks[ks.length - 1]] = val;
+  }
+
+  // ---------- Events ----------
+  document.addEventListener('submit', (e) => {
+    const f = e.target;
+    if (f.dataset.form === 'login') { e.preventDefault(); doLogin(f.name.value, f.pin.value.trim()); }
+  });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.a2 === 'weekday') { S.settings.schedule.week[el.dataset.w2] = el.value; commit(); }
+  });
+
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.m && ui.sheet) {
+      setPath(ui.sheet, el.dataset.m, el.value);
+      if (ui.sheet.kind === 'add') addPreview(ui.sheet);
+      if ((ui.sheet.kind === 'edit' && el.dataset.m === 'classId')) renderSheet();
+      return;
+    }
+    if (el.dataset.w) {
+      ui.work[el.dataset.w] = el.value; ui.workView = '';
+      if (el.tagName === 'SELECT') render(); else { clearTimeout(ui.qT); ui.qT = setTimeout(() => render(), 150); }
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (ui.menu) { closeMenu(); return; } if (ui.sheet) { closeSheet(); return; } }
+    if (e.key === 'Enter' && ui.sheet && ui.sheet.kind === 'add' && e.target.dataset && e.target.dataset.m && e.target.dataset.m.startsWith('vals.')) {
+      e.preventDefault();
+      const inputs = [...document.querySelectorAll('#sheet-root [data-m^="vals."]')];
+      const i = inputs.indexOf(e.target);
+      if (i < inputs.length - 1) inputs[i + 1].focus(); else saveAdd(e.shiftKey);
+      return;
+    }
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (!typing && S && !ui.sheet && (e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openSheet(newAdd()); }
+  });
+  window.addEventListener('resize', () => closeMenu());
+  document.addEventListener('scroll', () => { if (ui.menu) closeMenu(); }, true);
+
+  document.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-a]');
+    if (ui.menu && !e.target.closest('#menu-root') && !(el && el.dataset.a === 'menu')) { closeMenu(); if (!el || el.dataset.a === 'scrim') return; }
+    if (!el) return;
+    const a = el.dataset.a, id = el.dataset.id, v = el.dataset.v, m = ui.sheet;
+    if (a === 'scrim') { if (e.target === el) closeSheet(); return; }
+    switch (a) {
+      case 'undo': if (toastUndo) { toastUndo(); toastUndo = null; $('#toast').classList.remove('show'); } break;
+      case 'menu': e.preventDefault(); e.stopPropagation(); if (ui.menu && ui.menu.target === el.dataset.target && ui.menu.kind === el.dataset.kind) closeMenu(); else openMenu(el); break;
+      case 'pick': e.stopPropagation(); pickMenu(v); break;
+      case 'menuclose': closeMenu(); break;
+      case 'togglemode': setMode(currentMode() === 'dark' ? 'light' : 'dark'); break;
+      case 'setmode': setMode(v); break;
+      case 'close': closeSheet(); break;
+      case 'add': e.preventDefault(); openSheet(newAdd(el.dataset.class)); break;
+      case 'edit': {
+        const t = S.assignments.find((x) => x.id === id); if (!t) return;
+        openSheet(Object.assign({ kind: 'edit' }, JSON.parse(JSON.stringify(t))));
+        break;
+      }
+      case 'setprog': { e.stopPropagation(); const t = S.assignments.find((x) => x.id === id); const prev = t.progress; t.progress = v; commit(); toast(t.description + ': ' + progOf(v).n, () => { t.progress = prev; commit(); }); break; }
+      case 'turnin': { e.stopPropagation(); const t = S.assignments.find((x) => x.id === id); t.turnedIn = 'yes'; commit(); toast('Turned in: ' + t.description, () => { t.turnedIn = 'no'; commit(); }); break; }
+      case 'answerday': answerDay(el.dataset.k, el.dataset.d, v); break;
+      case 'swapday': { const cur = dayType(v); S.settings.overrides[v] = flip(cur); if (S.settings.overrides[v] === baseDayType(v)) delete S.settings.overrides[v]; commit(); toast('Today switched to a ' + dayName(flip(cur)) + ' day.', () => { if (flip(cur) === baseDayType(v)) S.settings.overrides[v] = cur; else delete S.settings.overrides[v]; commit(); }); break; }
+      case 'clearov': delete S.settings.overrides[v]; commit(); break;
+      case 'schedmode': S.settings.schedule.mode = v; commit(); break;
+      case 'pattern': S.settings.schedule.pattern = v; commit(); break;
+      case 'altday': { const [d, dt] = v.split('|'); S.settings.schedule.alt = { date: dt, day: d }; commit(); break; }
+      case 'anchorday': { const [d, dt] = v.split('|'); S.settings.schedule.anchor = { date: dt, day: d }; commit(); break; }
+      case 'tlmore': ui.tlDays += 28; render(); break;
+      case 'nodate': e.preventDefault(); ui.work = Object.assign({}, EMPTY_FILTER, { prog: 'active', due: 'none' }); ui.workView = ''; location.hash = '#/work'; break;
+      case 'view': {
+        e.stopPropagation();
+        if (e.target.closest('[data-a="delview"]')) return;
+        const vw = BUILTIN_VIEWS.concat(S.views).find((x) => x.id === v);
+        if (vw) { ui.work = Object.assign({}, EMPTY_FILTER, vw.f); ui.workView = v; }
+        if (route() !== 'work') location.hash = '#/work'; else render();
+        break;
+      }
+      case 'saveview': {
+        const name = prompt('Name this view (it keeps the current filters):'); if (!name) return;
+        const f = Object.assign({}, ui.work); const vid = uid();
+        S.views.push({ id: vid, name: name.slice(0, 30), f }); ui.workView = vid; commit(); break;
+      }
+      case 'delview': { e.stopPropagation(); if (!confirm('Delete this saved view?')) return; S.views = S.views.filter((x) => x.id !== v); if (ui.workView === v) ui.workView = ''; commit(); break; }
+      case 'filterclass': e.preventDefault(); ui.work = Object.assign({}, EMPTY_FILTER, { prog: 'nottracking', cls: id }); ui.workView = ''; if (route() !== 'work') location.hash = '#/work'; else render(); break;
+      case 'togglefilters': ui.showFilters = !ui.showFilters; render(); break;
+      case 'theme': S.settings.theme = v; applyTheme(); commit(); break;
+
+      // sheet model chips
+      case 'set': setPath(m, el.dataset.k, el.dataset.k === 'more' ? true : v); renderSheet(); break;
+      case 'evtype': m.type = v; renderSheet(); break;
+      case 'toggle': { const arr = m[el.dataset.k]; const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); renderSheet(); break; }
+      case 'setclass': {
+        m.classId = v;
+        if (!m.presetTouched || !presetsFor(v).find((p) => p.id === m.presetId)) { const keep = Object.assign({}, m.vals); pickPreset(m, (presetsFor(v)[0] || {}).id); m.vals = keep; }
+        if (m.eventId && event(m.eventId) && event(m.eventId).classId && event(m.eventId).classId !== v) m.eventId = '';
+        renderSheet(); break;
+      }
+      case 'setpreset': pickPreset(m, v); m.presetTouched = true; renderSheet(); { const f = $('#sheet-root [data-focus]'); if (f) f.focus(); } break;
+      case 'saveadd': saveAdd(v === 'another'); break;
+      case 'duequick': { const d = v === 'next' ? nextClassDate(m.classId) : v === 'tomorrow' ? nextSchoolDay(today()) : ''; m.due = d || null; renderSheet(); break; }
+      case 'move': { const t = S.assignments.find((x) => x.id === m.id); moveTask(m.id, v); toast('Priority #' + t.order); renderSheet(); break; }
+      case 'saveedit': {
+        const t = S.assignments.find((x) => x.id === m.id); if (!t) return closeSheet();
+        if (!m.description.trim()) { toast("Description can't be empty."); return; }
+        ['description', 'classId', 'progress', 'types', 'turnedIn', 'notes'].forEach((k) => (t[k] = m[k]));
+        t.description = t.description.trim(); t.assigned = m.assigned || null; t.due = m.due || null; t.eventId = m.eventId || null;
+        commit(); closeSheet(); break;
+      }
+      case 'deltask': {
+        const t = S.assignments.find((x) => x.id === m.id); const idx = S.assignments.indexOf(t);
+        S.assignments.splice(idx, 1); commit(); closeSheet();
+        toast('Deleted: ' + t.description, () => { S.assignments.splice(idx, 0, t); commit(); });
+        break;
+      }
+
+      // events
+      case 'addevent': openSheet({ kind: 'event', isNew: true, id: null, title: '', classId: '', type: 'Test', date: '', time: '', notes: '' }); break;
+      case 'editevent': { const ev = event(id); if (ev) openSheet(Object.assign({ kind: 'event' }, JSON.parse(JSON.stringify(ev)))); break; }
+      case 'saveevent': {
+        const title = m.title.trim() || (m.type === 'Half day' || m.type === 'No school' ? m.type : '');
+        if (!title) { toast('Give the event a title.'); return; }
+        const rec = { id: m.id || uid(), title, classId: m.classId || null, type: m.type, date: m.date || null, time: m.time || '', notes: m.notes || '' };
+        const i = S.events.findIndex((x) => x.id === rec.id); if (i >= 0) S.events[i] = rec; else S.events.push(rec);
+        commit(); closeSheet(); toast('Saved: ' + rec.title); break;
+      }
+      case 'delevent': {
+        if (!confirm('Delete this event? Linked tasks stay, just unlinked.')) return;
+        S.events = S.events.filter((x) => x.id !== m.id); S.assignments.forEach((x) => { if (x.eventId === m.id) x.eventId = null; });
+        commit(); closeSheet(); break;
+      }
+      case 'addprep': {
+        const ev = event(m.id); const evId = m.id;
+        openSheet(newAdd(ev && ev.classId, { eventId: evId }));
+        const sg = S.presets.find((p) => p.id === 'sg');
+        if (ev && sg && presetsFor(ui.sheet.classId).includes(sg)) { pickPreset(ui.sheet, 'sg'); ui.sheet.presetTouched = true; ui.sheet.vals = { 0: ev.title }; ui.sheet.eventId = evId; ui.sheet.more = true; renderSheet(); }
+        break;
+      }
+
+      // periods
+      case 'addperiod': openSheet({ kind: 'period', isNew: true, id: null, code: '', day: isAB() ? 'red' : 'every', name: '', short: '' }); break;
+      case 'editperiod': { const p = period(id); openSheet(Object.assign({ kind: 'period' }, p)); break; }
+      case 'saveperiod': {
+        if (!m.code.trim() || !m.name.trim()) { toast('Fill in the code and class name.'); return; }
+        const rec = { id: m.id || uid(), code: m.code.trim().toUpperCase(), day: isAB() ? m.day : (m.day || 'every'), name: m.name.trim(), short: (m.short || '').trim() || m.name.trim() };
+        const i = S.periods.findIndex((x) => x.id === rec.id); if (i >= 0) S.periods[i] = rec; else S.periods.push(rec);
+        commit(); closeSheet(); break;
+      }
+      case 'delperiod': {
+        const n = S.assignments.filter((x) => x.classId === m.id).length;
+        if (!confirm('Delete ' + m.name + '?' + (n ? ' Its ' + n + ' tasks stay but show "No class".' : ''))) return;
+        S.periods = S.periods.filter((x) => x.id !== m.id); commit(); closeSheet(); break;
+      }
+
+      // presets
+      case 'addpreset': openSheet({ kind: 'preset', isNew: true, id: null, name: '', title: '', classIds: [], types: ['homework'], due: 'next', progress: 'todo', fields: [{ label: 'Description', prefix: '' }] }); break;
+      case 'editpreset': openSheet(Object.assign({ kind: 'preset' }, JSON.parse(JSON.stringify(preset(id))))); break;
+      case 'addfield': m.fields.push({ label: '', prefix: '' }); renderSheet(); break;
+      case 'delfield': m.fields.splice(+v, 1); renderSheet(); break;
+      case 'savepreset': {
+        const fields = m.fields.filter((f) => f.label.trim()).map((f) => ({ label: f.label.trim(), prefix: f.prefix.trim() }));
+        if (!m.name.trim() || !fields.length) { toast('Give it a name and at least one box.'); return; }
+        const rec = { id: m.id || uid(), name: m.name.trim(), title: (m.title || '').trim(), classIds: m.classIds, types: m.types, due: m.due, progress: m.progress, fields };
+        const i = S.presets.findIndex((x) => x.id === rec.id); if (i >= 0) S.presets[i] = rec; else S.presets.push(rec);
+        commit(); closeSheet(); break;
+      }
+      case 'delpreset': if (!confirm('Delete preset "' + m.name + '"?')) return; S.presets = S.presets.filter((x) => x.id !== m.id); commit(); closeSheet(); break;
+
+      // account & data
+      case 'setpin': {
+        const pin = prompt('New PIN (numbers, 4 to 8 digits):'); if (pin == null) return;
+        if (!/^\d{4,8}$/.test(pin.trim())) { toast('PIN must be 4 to 8 digits.'); return; }
+        pinHash = P.hashPin(user, pin.trim()); P.session.set({ name: user, pinHash, lastName: user }); commit(); toast('PIN saved.'); break;
+      }
+      case 'removepin': if (!confirm('Remove the PIN?')) return; pinHash = null; P.session.set({ name: user, pinHash, lastName: user }); commit(); break;
+      case 'signout': { if (unsub) unsub(); await save(); S = null; user = null; pinHash = null; const s = P.session.get() || {}; P.session.set({ lastName: s.lastName }); location.hash = ''; render(); break; }
+      case 'exportcsv': exportCsv(); break;
+      case 'exportjson': download('planner-' + user + '-' + today() + '.json', JSON.stringify(S, null, 2), 'application/json'); break;
+      case 'importjson': importJson(); break;
+      case 'loadsample': if (!confirm('Replace everything in this account with the Dec 11 to-do sheet?')) return; S = migrate(Object.assign(P.sampleState(), { settings: S.settings })); commit(); toast('Loaded 17 tasks.'); break;
+
+      // login
+      case 'newsched': ui.pendingNew.sched = v; render(); break;
+      case 'create': {
+        const pn = ui.pendingNew; const data = v === 'sample' ? P.sampleState() : P.blankState();
+        data.settings.theme = localStorage.getItem('planner:theme') || 'default';
+        data.settings.schedule.mode = pn.sched;
+        if (pn.sched === 'standard') data.periods.forEach((p) => (p.day = 'every'));
+        startSession(pn.name, P.hashPin(pn.name, pn.pin), data); commit(); break;
+      }
+      case 'cancelnew': ui.pendingNew = null; render(); break;
+    }
+  });
+
+  // drag & drop priority (desktop)
+  document.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-row]'); if (!r) return; ui.dragId = r.dataset.row; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ui.dragId); } catch (x) {} });
+  document.addEventListener('dragover', (e) => { const r = e.target.closest('[data-row]'); if (!r || !ui.dragId) return; e.preventDefault(); document.querySelectorAll('.dragover').forEach((x) => x.classList.remove('dragover')); r.classList.add('dragover'); });
+  document.addEventListener('drop', (e) => { const r = e.target.closest('[data-row]'); if (!r || !ui.dragId) return; e.preventDefault(); const d = ui.dragId; ui.dragId = null; dropTask(d, r.dataset.row); });
+  document.addEventListener('dragend', () => { ui.dragId = null; document.querySelectorAll('.dragover').forEach((x) => x.classList.remove('dragover')); });
+
+  // ---------- Export / import ----------
+  function download(name, text, type) {
+    const b = new Blob([text], { type }); const u = URL.createObjectURL(b);
+    const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000);
+  }
+  function exportCsv() {
+    const q = (s) => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+    const rows = [['Priority', 'Progress', 'Class', 'Task', 'Type', 'Turned in', 'Assigned', 'Due', 'Event', 'Notes']];
+    S.assignments.slice().sort(byOrder).forEach((a) => {
+      const p = period(a.classId);
+      rows.push([a.order, progOf(a.progress).n, p ? '[' + p.code + '] ' + p.name : '', a.description, a.types.map((t) => typeOf(t).n).join(', '), turnOf(a.turnedIn).n, a.assigned || '', a.due || '', a.eventId && event(a.eventId) ? event(a.eventId).title : '', a.notes || '']);
+    });
+    download('planner-' + user + '-' + today() + '.csv', rows.map((r) => r.map(q).join(',')).join('\r\n'), 'text/csv');
+  }
+  function importJson() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = async () => {
+      try {
+        const data = JSON.parse(await inp.files[0].text());
+        if (!data || !Array.isArray(data.assignments)) throw new Error('bad');
+        if (!confirm('Replace everything in this account with this backup?')) return;
+        S = migrate(data); applyTheme(); commit(); toast('Backup restored.');
+      } catch (e) { toast("That file isn't a planner backup."); }
+    };
+    inp.click();
+  }
+
+  // ---------- Boot ----------
+  window.addEventListener('hashchange', () => { closeMenu(); render(); window.scrollTo(0, 0); });
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+  async function boot() {
+    applyTheme();
+    $('#app').innerHTML = '<div class="login"><div class="muted">Loading…</div></div>';
+    await P.initStore();
+    setInterval(() => { if (S && !ui.sheet && !ui.menu && !document.activeElement.matches('input,select,textarea')) render(); }, 5 * 60 * 1000);
+    const sess = P.session.get();
+    if (sess && sess.name) {
+      const rec = await P.store.load(sess.name);
+      if (rec && (rec.pinHash || null) === (sess.pinHash || null)) return startSession(sess.name, rec.pinHash, rec.data);
+    }
+    render();
+  }
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  boot();
+})();

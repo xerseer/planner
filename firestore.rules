@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One document per username. No real accounts, so anyone with the site can read/write a planner by name.
+    // Fine for a homework planner; don't store anything private.
+    match /planners/{name} {
+      allow read: if true;
+      allow write: if name.matches('^[a-z0-9_.-]{2,24}$')
+                   && request.resource.data.keys().hasOnly(['pinHash', 'data', 'updatedAt'])
+                   && request.resource.data.data is string
+                   && request.resource.data.data.size() < 900000;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
