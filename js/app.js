@@ -47,6 +47,10 @@
     { id: 'late', name: 'Late', f: { due: 'late' } },
     { id: 'all', name: 'Everything', f: {} }
   ];
+  const FILTER_KEYS = ['cls', 'prog', 'type', 'turned', 'due', 'event'];
+  const FILTER_NAMES = { cls: 'Class', prog: 'Progress', type: 'Type', turned: 'Turned in', due: 'Due', event: 'Event' };
+  const DUE_OPTS = [{ k: 'late', n: 'Late' }, { k: 'week', n: 'Next 7 days' }, { k: '14', n: 'Next 14 days' }, { k: 'has', n: 'Has a due date' }, { k: 'none', n: 'No due date' }];
+  const SORTS = [{ k: 'priority', n: 'Priority' }, { k: 'due', n: 'Due date' }, { k: 'class', n: 'Class' }];
   const EMPTY_FILTER = { q: '', cls: '', prog: '', type: '', turned: '', due: '', event: '', sort: 'priority' };
   const progOf = (k) => PROG.find((x) => x.k === k) || PROG[0];
   const turnOf = (k) => TURN.find((x) => x.k === k) || TURN[0];
@@ -97,6 +101,9 @@
     arrowR: svg('<path d="M5 12h14M13 6l6 6-6 6"/>', 18),
     arrowL: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>', 18),
     chevDown: svg('<path d="M6 9l6 6 6-6"/>', 16),
+    search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 16),
+    sort: svg('<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>', 16),
+    undo: svg('<path d="M9 14l-5-5 5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', 16),
     tag: svg('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>', 16),
     sparkle: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>')
   };
@@ -355,6 +362,21 @@
     if (S) { S.settings.mode = mode; applyTheme(); commit(); } else applyTheme();
   }
 
+  function filterOpts(key) {
+    if (key === 'cls') return sortedPeriods().map((p) => ({ k: p.id, n: p.code + ' · ' + p.name }));
+    if (key === 'prog') return [{ k: 'active', n: 'To do (not done)' }, { k: 'any', n: 'Everything, even tracking' }].concat(PROG);
+    if (key === 'type') return TYPES;
+    if (key === 'turned') return TURN;
+    if (key === 'due') return DUE_OPTS;
+    if (key === 'event') return S.events.map((e) => ({ k: e.id, n: e.title }));
+    if (key === 'sort') return SORTS;
+    return [];
+  }
+  function filterLabel(key, v) {
+    const o = filterOpts(key).find((x) => x.k === v);
+    return FILTER_NAMES[key] + ': ' + (o ? (key === 'cls' ? (period(v) || {}).name || o.n : o.n) : v);
+  }
+
   // ---------- Pieces ----------
   function classPill(id) {
     const p = period(id);
@@ -501,7 +523,7 @@
     if (w.cls && a.classId !== w.cls) return false;
     if (w.prog === 'nottracking') { if (a.progress === 'tracking') return false; }
     else if (w.prog === 'active') { if (!['todo', 'next', 'doing'].includes(a.progress)) return false; }
-    else if (w.prog && a.progress !== w.prog) return false;
+    else if (w.prog && w.prog !== 'any' && a.progress !== w.prog) return false;
     if (w.type && !a.types.includes(w.type)) return false;
     if (w.turned && a.turnedIn !== w.turned) return false;
     if (w.event && a.eventId !== w.event) return false;
@@ -523,17 +545,12 @@
     else list.sort(byOrder);
     const drag = w.sort === 'priority';
     const views = BUILTIN_VIEWS.concat(S.views.map((v) => Object.assign({ custom: true }, v)));
-    const sel = (key, label, opts) => '<select aria-label="' + label + '" data-w="' + key + '">' + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (w[key] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
-    const progOpts = [['', 'Any progress'], ['nottracking', 'Everything but tracking'], ['active', 'To do (not done)']].concat(PROG.map((p) => [p.k, p.n]));
-    const nf = ['cls', 'type', 'turned', 'due', 'event'].filter((k) => w[k]).length + (w.prog && w.prog !== 'nottracking' ? 1 : 0);
-    const filters = '<button class="chip filter-toggle" data-a="togglefilters">' + I.filter + 'Filters' + (nf ? ' · ' + nf : '') + (w.q ? ' · search' : '') + '</button><div class="filters ' + (ui.showFilters ? 'open' : '') + '"><input type="search" placeholder="Search tasks" value="' + esc(w.q) + '" data-w="q" aria-label="Search">' +
-      sel('cls', 'Class', [['', 'All classes']].concat(sortedPeriods().map((p) => [p.id, p.code + ' ' + p.name]))) +
-      sel('prog', 'Progress', progOpts) +
-      sel('type', 'Type', [['', 'Any type']].concat(TYPES.map((x) => [x.k, x.n]))) +
-      sel('turned', 'Turned in', [['', 'Turned in: any']].concat(TURN.map((x) => [x.k, x.n]))) +
-      sel('due', 'Due', [['', 'Any due date'], ['late', 'Late'], ['week', 'Next 7 days'], ['14', 'Next 14 days'], ['has', 'Has a due date'], ['none', 'No due date']]) +
-      sel('event', 'Event', [['', 'Any event']].concat(S.events.map((e) => [e.id, e.title]))) +
-      sel('sort', 'Sort', [['priority', 'Sort: priority'], ['due', 'Sort: due date'], ['class', 'Sort: class']]) + '</div>';
+    const fchip = (key, label) => '<span class="fchip"><button type="button" data-a="menu" data-kind="fval-' + key + '" data-target="filter">' + label + I.caret + '</button><button type="button" class="fx" data-a="clearf" data-v="' + key + '" aria-label="Remove filter">' + I.x + '</button></span>';
+    const active = FILTER_KEYS.filter((k) => w[k] && !(k === 'prog' && w.prog === 'nottracking'));
+    const filters = '<div class="filterbar"><label class="search">' + I.search + '<input type="search" placeholder="Search" value="' + esc(w.q) + '" data-w="q" aria-label="Search tasks"></label>' +
+      '<div class="fchips">' + active.map((k) => fchip(k, esc(filterLabel(k, w[k])))).join('') +
+      '<button type="button" class="chip addf" data-a="menu" data-kind="filteradd" data-target="filter">' + I.filter + (active.length ? 'Add' : 'Filter') + '</button>' +
+      '<button type="button" class="chip" data-a="menu" data-kind="fval-sort" data-target="filter">' + I.sort + SORTS.find((x) => x.k === (w.sort || 'priority')).n + '</button></div></div>';
     const viewChips = '<div class="views chips scroll">' + views.map((v) => '<button class="chip ' + (ui.workView === v.id ? 'on' : '') + '" data-a="view" data-v="' + esc(v.id) + '">' + esc(v.name) + (v.custom ? ' <span class="x" data-a="delview" data-v="' + esc(v.id) + '" aria-label="Delete view" title="Delete view">×</span>' : '') + '</button>').join('') +
       '<button class="chip" data-a="saveview" style="border-style:dashed">' + I.bookmark + 'Save view</button></div>';
     const head = '<div class="tr th"><div></div><div>#</div><div>Progress</div><div>Class</div><div>Task</div><div class="c-types">Type</div><div class="c-turn">Turned in</div><div>Due</div></div>';
@@ -549,7 +566,7 @@
     const hidden = showDone() ? 0 : S.assignments.filter((a) => a.turnedIn === 'yes').length;
     return '<header class="head"><div><h1>All work</h1><div class="muted small">' + list.length + ' shown' + (hidden ? ' · ' + hidden + ' turned in hidden' : '') + '<span class="desk-only">' + (drag ? ' · drag rows to reorder' : '') + '</span></div></div>' +
       '<div class="actions"><button class="btn" data-a="exportcsv">' + I.dl + 'Export CSV</button><button class="btn primary" data-a="add">' + I.plus + 'Assignment</button></div></header>' +
-      viewChips + '<div class="toolbar">' + filters + switchHtml(showDone(), 'Show turned in') + '</div><div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
+      viewChips + filters + '<div class="toolbar">' + switchHtml(showDone(), 'Show turned in') + '</div><div class="table">' + head + (rows || '<div class="tr"><div class="empty" style="grid-column:1/-1">Nothing matches these filters.</div></div>') + '</div>';
   }
 
   function pageEvents() {
@@ -690,14 +707,15 @@
         '<div style="display:flex;gap:10px;flex-wrap:wrap">' + pick(isAB(), 'sched-ab', 'Red / Black days', 'Different classes on alternating days') + pick(!isAB(), 'sched-standard', 'Regular', 'Same classes every day (like 7 periods)') + '</div>';
     } else if (name === 'Classes') {
       const rows = obRows();
-      body = '<h1>Add your classes</h1><div class="muted">Type the class name for each period. Blank rows are skipped.</div>' +
-        '<div class="ob-rows">' + rows.map((r, i) => '<div class="ob-row">' +
-          '<input class="inp" data-ob="' + i + '.code" value="' + esc(r.code) + '" aria-label="Period code" placeholder="' + (isAB() ? 'R1' : 'P1') + '" style="max-width:76px">' +
-          '<input class="inp" data-ob="' + i + '.name" value="' + esc(r.name) + '" placeholder="Class name (e.g. Algebra 2)" aria-label="Class name">' +
-          (isAB() ? '<select class="inp" data-ob="' + i + '.day" aria-label="Meets on" style="max-width:118px">' + [['red', 'Red day'], ['black', 'Black day'], ['every', 'Every day']].map((o) => '<option value="' + o[0] + '"' + (r.day === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' : '') +
-          '<button type="button" class="icon-btn" data-a="ob" data-v="delrow-' + i + '" aria-label="Remove row">' + I.x + '</button></div>').join('') + '</div>' +
-        '<button class="btn sm" style="align-self:flex-start" data-a="ob" data-v="addrow">' + I.plus + 'Add a row</button>';
-    } else if (name === 'Red/Black days') {
+      const group = (day, title, hint) => {
+        const idx = rows.map((r, i) => i).filter((i) => (isAB() ? rows[i].day === day : true));
+        return '<section class="ob-group"><div class="ob-ghead">' + (isAB() ? '<span class="pill ' + (day === 'red' ? 'red' : day === 'black' ? 'blk' : 'h-blue') + '">' + title + '</span>' : '<b>' + title + '</b>') + '<span class="help">' + hint + '</span></div>' +
+          idx.map((i) => '<div class="ob-row"><input class="inp code" data-ob="' + i + '.code" value="' + esc(rows[i].code) + '" aria-label="Period code"><input class="inp" data-ob="' + i + '.name" value="' + esc(rows[i].name) + '" placeholder="Class name" aria-label="Class name for ' + esc(rows[i].code) + '"><button type="button" class="icon-btn sm" data-a="ob" data-v="delrow-' + i + '" aria-label="Remove ' + esc(rows[i].code) + '">' + I.x + '</button></div>').join('') +
+          '<button class="btn sm ghost" style="align-self:flex-start" data-a="ob" data-v="addrow-' + day + '">' + I.plus + 'Add a class</button></section>';
+      };
+      body = '<h1>Add your classes</h1><div class="muted">Type each class name. Leave a box empty to skip that period.</div>' +
+        (isAB() ? group('red', 'Red day', 'R1, R2…') + group('black', 'Black day', 'B1, B2…') + (rows.some((r) => r.day === 'every') ? group('every', 'Every day', '') : '') : group('every', 'Periods', 'Same classes every day'));
+    } else if (name === 'Red/Black days') {    } else if (name === 'Red/Black days') {
       const sc = S.settings.schedule;
       const opt = (w) => '<label>' + DOW[w] + '<select class="wd wd-' + sc.week[w] + '" data-a2="weekday" data-w2="' + w + '">' + [['red', 'Red'], ['black', 'Black'], ['alt', 'Switches']].map((o) => '<option value="' + o[0] + '"' + (sc.week[w] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>';
       let d = today(); for (let i = 0; i < 14 && sc.week[pd(d).getDay()] !== 'alt'; i++) d = addDays(d, 1);
@@ -738,7 +756,14 @@
       if (S.settings.schedule.mode !== m) { S.settings.schedule.mode = m; if (!S.periods.length) ui.ob.rows = null; }
       return commit();
     }
-    if (v === 'addrow') { obRows().push({ code: isAB() ? '' : 'P' + (obRows().length + 1), name: '', short: '', day: isAB() ? 'red' : 'every' }); return render(); }
+    if (v.startsWith('addrow')) {
+      const day = v.split('-')[1] || (isAB() ? 'red' : 'every');
+      const pre = day === 'red' ? 'R' : day === 'black' ? 'B' : 'P';
+      const n = obRows().filter((r) => r.day === day).length + 1;
+      obRows().push({ code: pre + n, name: '', short: '', day }); render();
+      const ins = document.querySelectorAll('[data-ob$=".name"]'); if (ins.length && window.innerWidth > 760) ins[ins.length - 1].focus();
+      return;
+    }
     if (v.startsWith('delrow-')) { obRows().splice(+v.slice(7), 1); return render(); }
     if (name === 'Classes') saveObRows();
     if (v === 'next') ui.ob.step = Math.min(steps.length - 1, ui.ob.step + 1);
@@ -833,7 +858,7 @@
     S.assignments.push(a); S.settings.lastClass = m.classId;
     commit();
     toast('Added: ' + desc, () => { S.assignments = S.assignments.filter((x) => x.id !== a.id); commit(); });
-    if (another) { m.vals = {}; m.subtasks = []; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f) f.focus(); }
+    if (another) { m.vals = {}; m.subtasks = []; ui.fadeSheet = true; renderSheet(); const f = $('#sheet-root [data-focus]'); if (f && window.innerWidth > 760) f.focus(); }
     else closeSheet();
   }
 
@@ -900,7 +925,12 @@
     if (!m) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
     const prev = root.querySelector('.sheet'); const top = prev ? prev.scrollTop : 0;
     const body = { add: sheetAdd, edit: sheetEdit, event: sheetEvent, period: sheetPeriod, preset: sheetPreset }[m.kind](m);
-    root.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>' + body + '</div></div>';
+    const fade = ui.fadeSheet; ui.fadeSheet = false;
+    if (prev && prev.dataset.kind === m.kind) {
+      prev.innerHTML = '<div class="grabber"></div><div class="sheet-body' + (fade ? ' fade' : '') + '">' + body + '</div>';
+    } else {
+      root.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" data-kind="' + m.kind + '"><div class="grabber"></div><div class="sheet-body">' + body + '</div></div></div>';
+    }
     root.querySelector('.sheet').scrollTop = top;
     document.body.style.overflow = 'hidden';
     if (m.kind === 'add') addPreview(m);
@@ -917,19 +947,49 @@
     ui.menu = { kind: btn.dataset.kind, target: btn.dataset.target, rect: btn.getBoundingClientRect() };
     renderMenu();
   }
+  function openContext(id, x, y) {
+    if (!S.assignments.find((a) => a.id === id)) return;
+    ui.menu = { kind: 'ctx', target: 'task:' + id, rect: { left: x, right: x, top: y, bottom: y } };
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+    renderMenu();
+  }
   function closeMenu() { ui.menu = null; const r = $('#menu-root'); if (r) r.innerHTML = ''; }
+  function menuModel(mn) {
+    if (mn.kind === 'prog' || mn.kind === 'turn' || mn.kind === 'types') {
+      const val = menuValue(mn), multi = mn.kind === 'types';
+      const list = mn.kind === 'prog' ? PROG : mn.kind === 'turn' ? TURN : TYPES;
+      return { head: mn.kind === 'prog' ? 'Progress' : mn.kind === 'turn' ? 'Turned in' : 'Type (pick any)', multi,
+        items: list.map((o) => ({ v: o.k, on: multi ? (val || []).includes(o.k) : val === o.k, label: '<span class="pill h-' + o.h + '">' + esc(o.n) + '</span>', d: o.d })) };
+    }
+    if (mn.kind === 'filteradd') {
+      return { head: 'Filter by', items: FILTER_KEYS.filter((k) => k !== 'event' || S.events.length).map((k) => ({ v: k, label: FILTER_NAMES[k], on: false })) };
+    }
+    if (mn.kind.startsWith('fval-')) {
+      const key = mn.kind.slice(5), cur = ui.work[key] || (key === 'sort' ? 'priority' : '');
+      return { head: key === 'sort' ? 'Sort by' : FILTER_NAMES[key], items: filterOpts(key).map((o) => ({ v: o.k, on: cur === o.k, label: o.h ? '<span class="pill h-' + o.h + '">' + esc(o.n) + '</span>' : esc(o.n) })) };
+    }
+    if (mn.kind === 'ctx') {
+      const a = S.assignments.find((x) => x.id === mn.target.slice(5)); if (!a) return { items: [] };
+      const it = (v, icon, label, cls) => ({ v, label: '<span class="ctx-i ' + (cls || '') + '">' + I[icon] + esc(label) + '</span>', plain: true });
+      const items = [];
+      if (a.progress !== 'done') { items.push(a.progress === 'doing' ? it('c-next', 'undo', 'Stop working on it') : it('c-doing', 'play', 'Start')); items.push(it('c-done', 'check', 'Finish')); }
+      else items.push(it('c-undone', 'undo', 'Mark not done'));
+      if (a.turnedIn === 'yes') items.push(it('c-unturn', 'undo', 'Mark not turned in'));
+      else items.push(it('c-turn', 'send', 'Turn in'));
+      if (a.progress !== 'waiting') items.push(it('c-wait', 'inbox', 'Waiting on something'));
+      items.push(it('c-top', 'top', 'Move to top'), it('c-edit', 'pencil', 'Edit'), it('c-dup', 'plus', 'Duplicate'), it('c-del', 'trash', 'Delete', 'danger'));
+      return { head: a.description, items };
+    }
+    return { items: [] };
+  }
   function renderMenu() {
     let root = $('#menu-root');
     if (!root) { root = document.createElement('div'); root.id = 'menu-root'; document.body.appendChild(root); }
     const mn = ui.menu; if (!mn) { root.innerHTML = ''; return; }
-    const val = menuValue(mn);
-    const list = mn.kind === 'prog' ? PROG : mn.kind === 'turn' ? TURN : TYPES;
-    const multi = mn.kind === 'types';
-    const head = mn.kind === 'prog' ? 'Progress' : mn.kind === 'turn' ? 'Turned in' : 'Type (pick any)';
-    root.innerHTML = '<div class="menu" role="menu">' + '<div class="mh">' + head + '</div>' + list.map((o) => {
-      const on = multi ? (val || []).includes(o.k) : val === o.k;
-      return '<button class="mi" role="menuitem' + (multi ? 'checkbox' : 'radio') + '" aria-checked="' + on + '" data-a="pick" data-v="' + o.k + '"><span class="ck">' + (on ? I.check : '') + '</span><span class="mi-t"><span><span class="pill h-' + o.h + '">' + esc(o.n) + '</span></span>' + (o.d ? '<span class="mi-d">' + esc(o.d) + '</span>' : '') + '</span></button>';
-    }).join('') + (multi ? '<button class="mi" data-a="menuclose" style="justify-content:center;font-weight:600;color:var(--accent)">Done</button>' : '') + '</div>';
+    const md = menuModel(mn);
+    root.innerHTML = '<div class="menu ' + (mn.kind === 'ctx' ? 'ctx' : '') + '" role="menu">' + (md.head ? '<div class="mh">' + esc(md.head) + '</div>' : '') + md.items.map((o) =>
+      '<button class="mi" role="menuitem" data-a="pick" data-v="' + esc(o.v) + '">' + (o.plain ? '' : '<span class="ck">' + (o.on ? I.check : '') + '</span>') + '<span class="mi-t"><span>' + o.label + '</span>' + (o.d ? '<span class="mi-d">' + esc(o.d) + '</span>' : '') + '</span></button>').join('') +
+      (md.multi ? '<button class="mi" data-a="menuclose" style="justify-content:center;font-weight:600;color:var(--accent)">Done</button>' : '') + '</div>';
     const el = root.firstChild, r = mn.rect, vw = window.innerWidth, vh = window.innerHeight;
     const w = el.offsetWidth, h = el.offsetHeight;
     let left = Math.min(Math.max(12, r.left), vw - w - 12);
@@ -939,6 +999,9 @@
   }
   function pickMenu(v) {
     const mn = ui.menu; if (!mn) return;
+    if (mn.kind === 'filteradd') { ui.menu = { kind: 'fval-' + v, target: 'filter', rect: mn.rect }; return renderMenu(); }
+    if (mn.kind.startsWith('fval-')) { const key = mn.kind.slice(5); ui.work[key] = v; if (key !== 'sort') ui.workView = ''; closeMenu(); return render(); }
+    if (mn.kind === 'ctx') { closeMenu(); return ctxAction(mn.target.slice(5), v); }
     const key = mn.kind === 'prog' ? 'progress' : mn.kind === 'turn' ? 'turnedIn' : 'types';
     const obj = mn.target === 'sheet' ? ui.sheet : S.assignments.find((x) => x.id === mn.target.slice(5));
     if (!obj) return closeMenu();
@@ -947,7 +1010,6 @@
     if (mn.kind === 'prog' && v === 'done' && obj.turnedIn === 'no' && obj.types && obj.types.length && obj.types.every((x) => x === 'study' || x === 'talk' || x === 'maybe')) obj.turnedIn = 'na';
     if (mn.target === 'sheet') renderSheet(); else commit();
     if (mn.kind === 'types') {
-      // keep the menu open for multi-select; re-anchor to the refreshed button
       const sel = '[data-a="menu"][data-kind="types"][data-target="' + mn.target + '"]';
       const btn = document.querySelector((mn.target === 'sheet' ? '#sheet-root ' : '#app ') + sel);
       if (btn) mn.rect = btn.getBoundingClientRect();
@@ -955,6 +1017,24 @@
     } else {
       if (mn.target !== 'sheet') toast((obj.description || 'Task') + ': ' + (mn.kind === 'prog' ? progOf(v).n : turnOf(v).n));
       closeMenu();
+    }
+  }
+  function ctxAction(id, v) {
+    const t = S.assignments.find((x) => x.id === id); if (!t) return;
+    const prev = JSON.parse(JSON.stringify(t));
+    const undo = () => { Object.assign(t, prev); commit(); };
+    switch (v) {
+      case 'c-doing': t.progress = 'doing'; commit(); toast('Started: ' + t.description, undo); break;
+      case 'c-next': t.progress = 'next'; commit(); toast('Moved back to Up next', undo); break;
+      case 'c-done': t.progress = 'done'; if (t.subtasks) t.subtasks.forEach((x) => (x.done = true)); if (t.turnedIn === 'no' && t.types.length && t.types.every((x) => x === 'study' || x === 'talk' || x === 'maybe')) t.turnedIn = 'na'; commit(); toast('Finished: ' + t.description, undo); break;
+      case 'c-undone': t.progress = 'doing'; commit(); toast('Marked not done', undo); break;
+      case 'c-turn': t.turnedIn = 'yes'; if (t.progress !== 'done') t.progress = 'done'; commit(); toast('Turned in: ' + t.description, undo); break;
+      case 'c-unturn': t.turnedIn = 'no'; commit(); toast('Marked not turned in', undo); break;
+      case 'c-wait': t.progress = 'waiting'; commit(); toast('Waiting: ' + t.description, undo); break;
+      case 'c-top': moveTask(id, 'top'); toast('Moved to the top'); break;
+      case 'c-edit': openSheet(Object.assign({ kind: 'edit' }, JSON.parse(JSON.stringify(t)))); break;
+      case 'c-dup': { const c = JSON.parse(JSON.stringify(t)); c.id = uid(); c.order = S.assignments.reduce((x, a) => Math.max(x, a.order), 0) + 1; c.turnedIn = c.turnedIn === 'yes' ? 'no' : c.turnedIn; c.progress = 'todo'; c.grade = ''; (c.subtasks || []).forEach((x) => { x.id = uid(); x.done = false; }); S.assignments.push(c); commit(); toast('Duplicated: ' + c.description); break; }
+      case 'c-del': { const idx = S.assignments.indexOf(t); S.assignments.splice(idx, 1); commit(); toast('Deleted: ' + t.description, () => { S.assignments.splice(idx, 0, t); commit(); }); break; }
     }
   }
 
@@ -1073,6 +1153,7 @@
       case 'delview': { e.stopPropagation(); if (!confirm('Delete this saved view?')) return; S.views = S.views.filter((x) => x.id !== v); if (ui.workView === v) ui.workView = ''; commit(); break; }
       case 'filterclass': e.preventDefault(); ui.work = Object.assign({}, EMPTY_FILTER, { prog: 'nottracking', cls: id }); ui.workView = ''; if (route() !== 'work') location.hash = '#/work'; else render(); break;
       case 'togglefilters': ui.showFilters = !ui.showFilters; render(); break;
+      case 'clearf': ui.work[v] = v === 'prog' ? 'nottracking' : ''; ui.workView = ''; render(); break;
       case 'theme': S.settings.theme = v; applyTheme(); commit(); break;
 
       // sheet model chips
@@ -1080,12 +1161,13 @@
       case 'evtype': m.type = v; renderSheet(); break;
       case 'toggle': { const arr = m[el.dataset.k]; const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); renderSheet(); break; }
       case 'setclass': {
+        ui.fadeSheet = true;
         m.classId = v;
         if (!m.presetTouched || !presetsFor(v).find((p) => p.id === m.presetId)) { const keep = Object.assign({}, m.vals); pickPreset(m, (presetsFor(v)[0] || {}).id); m.vals = keep; }
         if (m.eventId && event(m.eventId) && event(m.eventId).classId && event(m.eventId).classId !== v) m.eventId = '';
         renderSheet(); break;
       }
-      case 'setpreset': pickPreset(m, v); m.presetTouched = true; renderSheet(); { const f = $('#sheet-root [data-focus]'); if (f) f.focus(); } break;
+      case 'setpreset': ui.fadeSheet = true; pickPreset(m, v); m.presetTouched = true; renderSheet(); break;
       case 'saveadd': saveAdd(v === 'another'); break;
       case 'duequick': { const d = v === 'next' ? nextClassDate(m.classId) : v === 'tomorrow' ? nextSchoolDay(today()) : ''; m.due = d || null; renderSheet(); break; }
       case 'move': { const t = S.assignments.find((x) => x.id === m.id); moveTask(m.id, v); toast('Priority #' + t.order); renderSheet(); break; }
@@ -1181,7 +1263,7 @@
       case 'togglesteps': ui.openSteps[id] = !ui.openSteps[id]; render(); break;
       case 'subcheck': { const t = S.assignments.find((x) => x.id === id); const st = t && t.subtasks.find((x) => x.id === v); if (!st) return; st.done = !st.done; autoProgress(t); commit(); break; }
       case 'sheetsub': m.subtasks[+v].done = !m.subtasks[+v].done; renderSheet(); break;
-      case 'addsub': m.subtasks = m.subtasks || []; m.subtasks.push({ title: '', done: false }); renderSheet(); { const ins = document.querySelectorAll('#sheet-root [data-m^="subtasks."]'); if (ins.length) ins[ins.length - 1].focus(); } break;
+      case 'addsub': m.subtasks = m.subtasks || []; m.subtasks.push({ title: '', done: false }); renderSheet(); { const ins = document.querySelectorAll('#sheet-root [data-m^="subtasks."]'); if (ins.length && window.innerWidth > 760) ins[ins.length - 1].focus(); } break;
       case 'delsub': m.subtasks.splice(+v, 1); renderSheet(); break;
       case 'toggleturned': S.settings.showTurnedIn = !S.settings.showTurnedIn; commit(); break;
       case 'rename': renameUser(); break;
@@ -1198,6 +1280,25 @@
       case 'cancelnew': ui.pendingNew = null; render(); break;
     }
   });
+
+  // long-press (touch) or right-click: task context menu
+  const ctxTarget = (el) => { const r = el.closest('[data-row], .row[data-a="edit"], .tl-item[data-a="edit"]'); return r ? r.dataset.row || r.dataset.id : null; };
+  let lp = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !S || ui.sheet) return;
+    if (e.target.closest('button, a, input, select, textarea, .dd')) return;
+    const id = ctxTarget(e.target); if (!id) return;
+    lp = { id, x: e.clientX, y: e.clientY, t: setTimeout(() => { ui.swallowClick = true; openContext(id, lp.x, lp.y); lp = null; }, 480) };
+  });
+  const cancelLp = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+  document.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancelLp(); });
+  document.addEventListener('pointerup', cancelLp); document.addEventListener('pointercancel', cancelLp);
+  document.addEventListener('contextmenu', (e) => {
+    if (!S || ui.sheet) return;
+    const id = ctxTarget(e.target); if (!id) return;
+    e.preventDefault(); openContext(id, e.clientX, e.clientY);
+  });
+  document.addEventListener('click', (e) => { if (ui.swallowClick) { ui.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
   // drag & drop priority (desktop)
   document.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-row]'); if (!r) return; ui.dragId = r.dataset.row; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ui.dragId); } catch (x) {} });
