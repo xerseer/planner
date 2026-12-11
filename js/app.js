@@ -542,7 +542,7 @@
   function pageClasses() {
     const row = (p) => {
       const open = S.assignments.filter((a) => a.classId === p.id && ['todo', 'next', 'doing'].includes(a.progress)).length;
-      return '<div class="row">' + classPill(p.id) + '<div class="row-main clickable" data-a="filterclass" data-id="' + p.id + '"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + open + ' to do · shown as "' + esc(p.short || p.name) + '"</div></div>' +
+      return '<div class="row">' + classPill(p.id) + '<div class="row-main clickable" data-a="filterclass" data-id="' + p.id + '"><div class="row-title">' + esc(p.name) + '</div><div class="row-sub">' + (open ? open + ' to do' : 'Nothing to do') + '</div></div>' +
         '<button class="btn sm" data-a="add" data-class="' + p.id + '" aria-label="Add assignment for ' + esc(p.name) + '" title="Add assignment">' + I.plus + '</button><button class="btn sm" data-a="editperiod" data-id="' + p.id + '">' + I.pencil + 'Edit</button></div>';
     };
     const grp = (title, ps, empty) => '<section class="card list-card">' + cardHead('book', title) + (ps.map(row).join('') || '<div class="empty">' + empty + '</div>') + '</section>';
