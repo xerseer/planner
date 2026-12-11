@@ -18,12 +18,17 @@
   function readLocal(name) { try { return JSON.parse(localStorage.getItem(LS + 'user:' + name)); } catch (e) { return null; } }
   function writeLocal(name, rec) { try { localStorage.setItem(LS + 'user:' + name, JSON.stringify(rec)); } catch (e) {} }
 
+  function summarize(name, pinHash, dataStr, updatedAt) {
+    let d = {}; try { d = typeof dataStr === 'string' ? JSON.parse(dataStr) : dataStr || {}; } catch (e) {}
+    return { name, hasPin: !!pinHash, updatedAt: updatedAt || 0, deletedAt: d.deletedAt || null, tasks: (d.assignments || []).length };
+  }
   const local = {
     mode: 'local',
     async init() {},
     async load(name) { return readLocal(name); },
     async save(name, rec) { writeLocal(name, rec); },
     async remove(name) { try { localStorage.removeItem(LS + 'user:' + name); } catch (e) {} },
+    async list() { return Object.keys(localStorage).filter((k) => k.startsWith(LS + 'user:')).map((k) => { const r = readLocal(k.slice(LS.length + 5)) || {}; return summarize(k.slice(LS.length + 5), r.pinHash, r.data, r.updatedAt); }); },
     async savePhoto(key, rec) { localStorage.setItem(LS + 'photo:' + key, JSON.stringify(rec)); },
     async loadPhoto(key) { try { return JSON.parse(localStorage.getItem(LS + 'photo:' + key)); } catch (e) { return null; } },
     async removePhoto(key) { localStorage.removeItem(LS + 'photo:' + key); },
@@ -63,9 +68,16 @@
       await this.doc(name).set({ pinHash: rec.pinHash || null, data: JSON.stringify(rec.data), updatedAt: rec.updatedAt || Date.now() });
     },
     async remove(name) { try { localStorage.removeItem(LS + 'user:' + name); } catch (e) {} await this.doc(name).delete(); },
-    async savePhoto(key, rec) { await this.db.collection('photos').doc(key).set(rec); },
-    async loadPhoto(key) { const snap = await this.db.collection('photos').doc(key).get(); return snap.exists ? snap.data() : null; },
-    async removePhoto(key) { await this.db.collection('photos').doc(key).delete(); },
+    async list() { const snap = await this.db.collection('planners').get(); return snap.docs.map((d) => { const x = d.data(); return summarize(d.id, x.pinHash, x.data, x.updatedAt); }); },
+    async savePhoto(key, rec) {
+      try { await this.db.collection('photos').doc(key).set(rec); }
+      catch (e) { try { localStorage.setItem('planner:photo:' + key, JSON.stringify(rec)); } catch (e2) { throw e; } }
+    },
+    async loadPhoto(key) {
+      try { const snap = await this.db.collection('photos').doc(key).get(); if (snap.exists) return snap.data(); } catch (e) {}
+      try { return JSON.parse(localStorage.getItem('planner:photo:' + key)); } catch (e) { return null; }
+    },
+    async removePhoto(key) { localStorage.removeItem('planner:photo:' + key); try { await this.db.collection('photos').doc(key).delete(); } catch (e) {} },
     subscribe(name, cb) {
       return this.doc(name).onSnapshot((snap) => {
         if (!snap.exists || snap.metadata.hasPendingWrites) return;
