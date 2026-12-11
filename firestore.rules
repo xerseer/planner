@@ -5,7 +5,8 @@ service cloud.firestore {
     // Fine for a homework planner; don't store anything private.
     match /planners/{name} {
       allow read: if true;
-      allow write: if name.matches('^[a-z0-9_.-]{2,24}$')
+      allow delete: if name.matches('^[a-z0-9_.-]{2,24}$');
+      allow create, update: if name.matches('^[a-z0-9_.-]{2,24}$')
                    && request.resource.data.keys().hasOnly(['pinHash', 'data', 'updatedAt'])
                    && request.resource.data.data is string
                    && request.resource.data.data.size() < 900000;

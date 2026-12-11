@@ -23,6 +23,7 @@
     async init() {},
     async load(name) { return readLocal(name); },
     async save(name, rec) { writeLocal(name, rec); },
+    async remove(name) { try { localStorage.removeItem(LS + 'user:' + name); } catch (e) {} },
     subscribe() { return () => {}; }
   };
 
@@ -58,6 +59,7 @@
       writeLocal(name, rec);
       await this.doc(name).set({ pinHash: rec.pinHash || null, data: JSON.stringify(rec.data), updatedAt: rec.updatedAt || Date.now() });
     },
+    async remove(name) { try { localStorage.removeItem(LS + 'user:' + name); } catch (e) {} await this.doc(name).delete(); },
     subscribe(name, cb) {
       return this.doc(name).onSnapshot((snap) => {
         if (!snap.exists || snap.metadata.hasPendingWrites) return;

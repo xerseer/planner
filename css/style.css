@@ -304,3 +304,16 @@ textarea.inp { padding: 10px 12px; min-height: 80px; resize: vertical; }
   .week-grid select { padding: 0 2px; font-size: 13px; }
   .bottom a { font-size: 10.5px; }
 }
+
+/* v3 */
+.switch-row { display: inline-flex; align-items: center; gap: 10px; margin-top: 10px; background: none; border: 0; padding: 4px 0; font-size: 14px; font-weight: 500; color: var(--text2); min-height: 36px; }
+.switch { width: 40px; height: 24px; border-radius: 12px; background: var(--border2); position: relative; transition: .15s; flex: none; }
+.switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 9px; background: #fff; transition: .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch.on { background: var(--accent); }
+.switch.on span { left: 19px; background: var(--on-accent); }
+.chip svg { flex: none; }
+.ob-card { max-width: 640px !important; gap: 18px !important; }
+.ob-card h1 { font-size: 24px; }
+.ob-rows { display: flex; flex-direction: column; gap: 8px; }
+.ob-row { display: flex; gap: 8px; align-items: center; }
+.ob-row .inp { min-height: 44px; }
